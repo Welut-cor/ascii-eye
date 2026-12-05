@@ -3,410 +3,1712 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#040102">
 <title>Глаз · ASCII</title>
+<meta name="description" content="Глаз из ASCII-символов, который следит за курсором, пальцем или твоим лицом. WebGL2, одна страница, без библиотек.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Глаз · ASCII">
+<meta property="og:description" content="Он следит за тобой. Глаз из символов на WebGL2: курсор, палец или камера.">
+<meta property="og:url" content="https://welut-cor.github.io/ascii-eye/">
+<meta property="og:image" content="https://welut-cor.github.io/ascii-eye/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23060203'/%3E%3Cpath d='M5 33Q32 7 59 33Q32 57 5 33Z' fill='none' stroke='%23f2e8e8' stroke-width='3.5'/%3E%3Ccircle cx='32' cy='32' r='12' fill='%23d8182f'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23060203'/%3E%3Ccircle cx='28' cy='27' r='2.2' fill='%23fff'/%3E%3C/svg%3E">
 <style>
-  html,body{margin:0;height:100%;background:#030102;overflow:hidden}
-  canvas{position:fixed;left:0;top:0;display:block;cursor:crosshair;touch-action:none}
-  #hud{position:fixed;left:12px;bottom:10px;font:12px/1.45 Consolas,'Courier New',monospace;color:#d2283a;
-       white-space:pre;pointer-events:none;text-shadow:0 0 4px #000,0 0 8px #000}
-  @media (max-width:700px){#hud{font-size:9px;left:6px;bottom:6px;white-space:pre-wrap;right:6px}}
-  #hud b{color:#e8d8d8;font-weight:normal}
-  #hint{position:fixed;left:50%;top:14px;transform:translateX(-50%);font:13px/1.45 system-ui,sans-serif;
-        color:#e6d6d6;background:rgba(0,0,0,.6);padding:7px 14px;border-radius:8px;transition:opacity 1.2s;
-        pointer-events:none;text-align:center;max-width:92vw}
+  :root{--bg:#040102;--a:#f2e8e8;--b:#d8182f;--line:rgba(216,24,47,.45)}
+  html,body{margin:0;height:100%;background:var(--bg);overflow:hidden;color:var(--a);
+    font:13px/1.45 Consolas,'DejaVu Sans Mono',Menlo,'Courier New',monospace;-webkit-tap-highlight-color:transparent}
+  canvas{position:fixed;left:0;top:0;width:100vw;height:100vh;display:block;cursor:crosshair;touch-action:none}
+  #hud{position:fixed;left:14px;bottom:12px;margin:0;font-size:12px;line-height:1.5;color:var(--b);white-space:pre;
+    pointer-events:none;text-shadow:0 0 6px #000,0 0 2px #000;opacity:.92;z-index:2}
+  #hint{position:fixed;left:50%;top:16px;transform:translateX(-50%);font:13px/1.45 system-ui,-apple-system,'Segoe UI',sans-serif;
+    color:var(--a);background:rgba(0,0,0,.62);border:1px solid var(--line);padding:7px 14px;border-radius:9px;
+    transition:opacity 1.2s;pointer-events:none;text-align:center;max-width:min(92vw,560px);z-index:3}
+  #menu{position:fixed;top:12px;right:12px;width:44px;height:44px;border:1px solid var(--line);background:rgba(0,0,0,.55);
+    color:var(--a);border-radius:11px;font-size:19px;line-height:1;cursor:pointer;z-index:6;display:grid;place-items:center}
+  #menu:hover,#menu[aria-expanded="true"]{border-color:var(--b)}
+  #panel{position:fixed;top:64px;right:12px;width:min(348px,calc(100vw - 24px));max-height:calc(100vh - 80px);overflow:auto;
+    background:rgba(5,2,3,.9);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);
+    border-radius:13px;padding:12px 14px 14px;z-index:6;box-shadow:0 10px 40px rgba(0,0,0,.6)}
+  #panel[hidden]{display:none}
+  #panel h2{font-size:12px;letter-spacing:.14em;text-transform:uppercase;margin:0 0 8px;color:var(--b);font-weight:normal;
+    display:flex;justify-content:space-between;align-items:center}
+  #panel h3{font-size:11px;font-weight:normal;opacity:.62;margin:0 0 6px;letter-spacing:.06em;display:flex;justify-content:space-between}
+  #panel section{margin:11px 0 0}
+  .row{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{appearance:none;border:1px solid var(--line);background:transparent;color:var(--a);font:inherit;font-size:12px;
+    padding:6px 10px;border-radius:999px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;min-height:30px}
+  .chip:hover{border-color:var(--b)}
+  .chip[aria-pressed="true"]{background:var(--b);border-color:var(--b);color:#000}
+  .chip:focus-visible,#menu:focus-visible,.x:focus-visible{outline:2px solid var(--a);outline-offset:2px}
+  .dot{width:12px;height:12px;border-radius:50%;display:inline-block;border:1px solid rgba(255,255,255,.25)}
+  .x{appearance:none;background:none;border:0;color:var(--a);font-size:22px;line-height:1;cursor:pointer;padding:0 4px}
+  input[type=range]{width:100%;accent-color:var(--b);margin:2px 0}
+  .note{font-size:11px;opacity:.55;margin:6px 0 0;line-height:1.4}
+  .keys{font-size:11px;opacity:.72;line-height:1.75}
+  kbd{border:1px solid var(--line);border-radius:4px;padding:0 4px;font:inherit}
+  #toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);background:rgba(0,0,0,.82);border:1px solid var(--line);
+    color:var(--a);padding:8px 14px;border-radius:9px;font:13px/1.4 system-ui,-apple-system,'Segoe UI',sans-serif;opacity:0;
+    transition:opacity .3s;pointer-events:none;z-index:7;max-width:90vw;text-align:center}
+  #rec{position:fixed;top:18px;left:16px;color:#ff3045;font-size:12px;letter-spacing:.08em;z-index:5;display:none;
+    text-shadow:0 0 6px #000}
+  #rec.on{display:block}
+  @media (max-width:640px){
+    #panel{left:8px;right:8px;width:auto;top:auto;bottom:8px;max-height:64vh}
+    #hud{font-size:9px;left:8px;bottom:8px;white-space:pre-wrap;right:62px}
+  }
 </style>
 </head>
 <body>
-<canvas id="c"></canvas>
-<div id="hud"></div>
-<div id="hint"></div>
+<canvas id="c" aria-label="Глаз из ASCII-символов следит за курсором"></canvas>
+<pre id="hud" aria-hidden="true"></pre>
+<div id="hint" role="status"></div>
+<div id="rec" aria-live="polite"></div>
+<button id="menu" aria-label="Настройки" aria-expanded="false" aria-controls="panel">⚙</button>
+<aside id="panel" role="dialog" aria-label="Настройки" hidden></aside>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript><p style="position:fixed;inset:40% 0 auto;text-align:center">Нужен JavaScript.</p></noscript>
+
 <script>
 'use strict';
-// ============ ASCII-глаз, который смотрит на курсор ============
+(function () {
+// =====================================================================
+//  ГЛАЗ · ASCII  -  WebGL2: сцена -> свечение -> символы
+// =====================================================================
+const qs = new URLSearchParams(location.search);
 const cv = document.getElementById('c');
-const ctx = cv.getContext('2d', { alpha: false });
-const hud = document.getElementById('hud');
-const hint = document.getElementById('hint');
+let gl = null;
+try {
+  gl = cv.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false,
+    premultipliedAlpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
+} catch (e) { gl = null; }
+if (qs.has('lite') || !gl) { location.replace('lite.html'); return; }
 
-const RAMP = ' .,:;-=+*x#%@';          // яркость -> символ
-const EXTRA = '|!/\\01<>';             // для сбоев и рассыпания
-const GLYPHS = RAMP + EXTRA;
-const NR = RAMP.length;
-const G_BAR = NR, G_EXTRA0 = NR;
+// ---------------------------------------------------------------------
+//  Утилиты
+// ---------------------------------------------------------------------
+const $ = (s) => document.querySelector(s);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const lerp = (a, b, k) => a + (b - a) * k;
+const approach = (v, target, dt, rate) => v + (target - v) * (1 - Math.exp(-dt * rate));
+const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const minjerk = (k) => k * k * k * (10 - 15 * k + 6 * k * k);
+let rs = (Date.now() ^ 0x5bd1e995) >>> 0 || 1;
+const rnd = () => { rs ^= rs << 13; rs >>>= 0; rs ^= rs >>> 17; rs ^= rs << 5; rs >>>= 0; return rs / 4294967296; };
+const srng = (s) => { let x = (s >>> 0) || 1; return () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; }; };
+const expRand = (mean, lo, hi) => clamp(-Math.log(1 - rnd()) * mean, lo, hi);
+const hex = (h) => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
+const pad4 = (v) => String(Math.max(0, Math.round(v))).padStart(4, '0');
+const sg = (v) => (v >= 0 ? '+' : '') + v.toFixed(2);
+const stamp = () => new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+const coarse = matchMedia('(pointer: coarse)').matches;
 
-// ---------- случайные числа и шум ----------
-let seed = 20261204;
-function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
-const NS = 256, NM = 255, nt = new Float32Array(NS * NS);
-for (let i = 0; i < nt.length; i++) nt[i] = rnd();
-function n2(x, y) {
-  const xi = Math.floor(x), yi = Math.floor(y);
-  let fx = x - xi, fy = y - yi; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
-  const x0 = xi & NM, y0 = yi & NM, x1 = (x0 + 1) & NM, y1 = (y0 + 1) & NM;
-  const a = nt[y0 * NS + x0], b = nt[y0 * NS + x1], c = nt[y1 * NS + x0], d = nt[y1 * NS + x1];
-  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+// ---------------------------------------------------------------------
+//  Палитры и наборы символов
+// ---------------------------------------------------------------------
+const PAL = {
+  krov:    { name: 'Кровь',   bg: '#040102', a: '#f2e8e8', b: '#d8182f', deep: '#3d0711', x: '#22e3e3' },
+  yad:     { name: 'Яд',      bg: '#010402', a: '#e6ffec', b: '#2cff6e', deep: '#07331c', x: '#ff2bd6' },
+  led:     { name: 'Лёд',     bg: '#010207', a: '#ebf6ff', b: '#2aa9ff', deep: '#07223f', x: '#ffb02a' },
+  zoloto:  { name: 'Золото',  bg: '#050301', a: '#fff5de', b: '#ffad1f', deep: '#3b2305', x: '#2a7cff' },
+  neon:    { name: 'Неон',    bg: '#04010a', a: '#f4e9ff', b: '#a84fff', deep: '#26083f', x: '#2bf2d8' },
+  yantar:  { name: 'Янтарь',  bg: '#060300', a: '#ffdaa6', b: '#ff8c00', deep: '#3b1f00', x: '#00b4ff' },
+  kseroks: { name: 'Ксерокс', bg: '#050505', a: '#f5f5f5', b: '#9a9a9a', deep: '#222222', x: '#ff2b3c' },
+};
+function brailleChars() {
+  const R = srng(77); let s = ' ';
+  for (let n = 1; n <= 8; n++) for (let k = 0; k < 3; k++) {
+    let bits = 0, c = 0;
+    while (c < n) { const b = 1 << Math.floor(R() * 8); if (!(bits & b)) { bits |= b; c++; } }
+    s += String.fromCharCode(0x2800 + bits);
+  }
+  return s;
 }
-function fbm(x, y) { return n2(x, y) * 0.57 + n2(x * 2.1 + 17, y * 2.1 + 9) * 0.29 + n2(x * 4.3 + 41, y * 4.3 + 3) * 0.14; }
-const n1t = new Float32Array(512); for (let i = 0; i < 512; i++) n1t[i] = rnd();
-function n1p(x, P) { // периодический 1D-шум, P - степень двойки
-  const xi = Math.floor(x); let f = x - xi; f = f * f * (3 - 2 * f);
-  const a = n1t[xi & (P - 1)], b = n1t[(xi + 1) & (P - 1)]; return a + (b - a) * f;
+const GLYPHSETS = {
+  ascii:   { name: 'ASCII',    chars: " .'`,:;\"^~!+=*xo0#%8&@$", dir: ['-', '/', '|', '\\'] },
+  bloki:   { name: 'Блоки',    chars: ' ·░▒▓█▖▗▘▝▚▞▄▀▌▐▙▛▜▟', dir: null, sub: 1 },
+  brail:   { name: 'Брайль',   chars: brailleChars(), dir: null, sub: 2 },
+  matrica: { name: 'Матрица',  chars: ' .:ｦｱｳｴｵｶｷｹｺｻｼｽｾｿﾀﾂﾃﾅﾆﾇﾈﾊﾋﾎﾏﾐﾑﾒﾓﾔﾕﾗﾘﾜ0123456789Z', dir: null },
+  binar:   { name: 'Двоичный', chars: ' .:01', dir: null },
+};
+const FONT = "Consolas,'DejaVu Sans Mono',Menlo,'Liberation Mono','Courier New',monospace";
+
+// ---------------------------------------------------------------------
+//  Настройки (localStorage + ?palette=&glyphs=&mode=)
+// ---------------------------------------------------------------------
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const DEF = { mode: 'one', palette: 'krov', glyphs: 'ascii', density: coarse ? 5.5 : 7, glow: 0.35,
+  glitch: true, safe: reduceMotion, crt: false, sleep: true, hud: true, sound: false };
+const S = Object.assign({}, DEF);
+try { Object.assign(S, JSON.parse(localStorage.getItem('glaz.v2') || '{}')); } catch (e) { /* пусто */ }
+for (const k of ['mode', 'palette', 'glyphs']) if (qs.get(k)) S[k] = qs.get(k);
+if (!PAL[S.palette]) S.palette = 'krov';
+if (!GLYPHSETS[S.glyphs]) S.glyphs = 'ascii';
+if (S.mode !== 'swarm') S.mode = 'one';
+S.density = clamp(+S.density || DEF.density, 4, 14);
+S.glow = clamp(+S.glow, 0, 1);
+const save = () => { try { localStorage.setItem('glaz.v2', JSON.stringify(S)); } catch (e) { /* пусто */ } };
+
+// ---------------------------------------------------------------------
+//  Шейдеры
+// ---------------------------------------------------------------------
+const VS = `#version 300 es
+void main(){
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+const COMMON = `
+#define PI 3.14159265
+#define TAU 6.2831853
+float hash11(float p){ p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+vec2 hash22(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
+`;
+
+// --- проход 1: сцена в сетке символов (по 1 текселю на клетку) ---
+const FS_SCENE = `#version 300 es
+precision highp float;
+precision highp int;
+#define MAXE 16
+${COMMON}
+uniform vec2 uCell;
+uniform float uTime;
+uniform int uN;
+uniform int uSS;
+uniform int uSub;
+uniform float uSkinR;
+uniform vec4 uEA[MAXE];   // центр.xy (px, y вверх), масштаб (px), seed
+uniform vec4 uEB[MAXE];   // yaw, pitch, open, pupil
+uniform vec4 uEC[MAXE];   // slit, rage, squint, widen
+uniform vec4 uED[MAXE];   // pulse, sleepy, blood, lashK
+layout(location = 0) out vec4 o0;   // яркость, оттенок, свечение, материал
+layout(location = 1) out vec4 o1;   // сила штриха, угол штриха
+
+float vnoise(vec2 p){
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash12(i), b = hash12(i + vec2(1.0, 0.0)), c = hash12(i + vec2(0.0, 1.0)), d = hash12(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
-function sstep(a, b, x) { let t = (x - a) / (b - a); t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); }
-const INV2PI = 1 / (2 * Math.PI);
-let LX = -0.38, LY = -0.55, LZ = 0.74; { const l = Math.hypot(LX, LY, LZ); LX /= l; LY /= l; LZ /= l; }
+float fbm(vec2 p){
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++){ s += a * vnoise(p); p = p * 2.03 + vec2(17.1, 9.2); a *= 0.5; }
+  return s / 0.9375;
+}
+float pnoise1(float x, float P){
+  float i = floor(x), f = fract(x);
+  float u = f * f * (3.0 - 2.0 * f);
+  // двумерный хеш: одномерный на малых целых давал длинные серии похожих значений - крупные секторы в радужке
+  float s = P * 7.31 + 11.7;
+  return mix(hash12(vec2(mod(i, P) + 0.5, s)), hash12(vec2(mod(i + 1.0, P) + 0.5, s)), u);
+}
+float pcell(vec2 p, float P){
+  vec2 i = floor(p), f = fract(p);
+  float d = 8.0;
+  for (int y = -1; y <= 1; y++)
+  for (int x = -1; x <= 1; x++){
+    vec2 g = vec2(float(x), float(y));
+    vec2 c = i + g; c.x = mod(c.x, P);
+    vec2 o = hash22(c + 0.5);
+    vec2 r = g + o - f;
+    d = min(d, dot(r, r));
+  }
+  return sqrt(d);
+}
+// верхнее и нижнее веко (y вверх), с учётом моргания, взгляда, прищура, удивления
+vec2 lidY(float x, float open, float pitch, float squint, float widen){
+  float q = max(0.0, 1.0 - x * x);
+  // веки идут за взглядом: смотрит вверх - верхнее веко поднимается, вниз - опускается
+  float up = 0.50 * pow(q, 0.78) * (1.0 - 0.10 * x) + (pitch * 0.42 + widen * 0.11 - squint * 0.15) * q;
+  float dn = -0.36 * pow(q, 0.92) * (1.0 + 0.10 * x) + (pitch * 0.20 + squint * 0.12 - widen * 0.035) * q;
+  float cl = (-0.21 + pitch * 0.12) * q;
+  up = mix(cl, up, open);
+  dn = mix(cl, dn, clamp(open * 1.6, 0.0, 1.0));
+  up = max(up, dn);
+  return vec2(up, dn) + 0.035 * x;
+}
+struct Smp { float lum; float tint; float glow; float mat; vec2 dir; };
+vec2 strokeV(float a, float s){ return vec2(cos(2.0 * a), sin(2.0 * a)) * s; }
 
-// ---------- сетка и буферы ----------
-let cols, rows, cw, ch, W, H, cssW, cssH, cellCssW, cellCssH, EW, ECX, ECY;
-let img, buf, masks;
-let lum, cR, cG, cB, outI, outR, outG, outB, colX, colTop, colBot, rowShift, dropDelay;
+Smp eyeSample(vec2 p, int i){
+  vec4 A = uEA[i], B = uEB[i], C = uEC[i], D = uED[i];
+  float yaw = B.x, pitch = B.y, open = B.z, pupil = B.w;
+  float slit = C.x, rage = C.y, squint = C.z, widen = C.w;
+  float pulse = D.x, blood = D.z, lashK = D.w;
+  float seed = A.w;
+  // детализация по размеру: радиус глаза в клетках. Мелкий глаз рисуется как значок -
+  // тёмная однородная радужка, широкий лимб, крупный блик, тихая кожа
+  float det = smoothstep(9.0, 30.0, A.z / uCell.x);
+  Smp o;
+  float x = p.x, y = p.y, ax = abs(x);
+  vec2 L  = lidY(x, open, pitch, squint, widen);
+  vec2 Ld = lidY(x + 0.01, open, pitch, squint, widen);
+  float up = L.x, dn = L.y;
+  float slopeU = (Ld.x - up) * 100.0, slopeD = (Ld.y - dn) * 100.0;
+  const float SCY = 0.04;
+  vec3 Lk = normalize(vec3(-0.45, 0.60, 0.66));
+  vec3 Lw = normalize(vec3(-0.32, 0.42, 0.85));
+  float lum = 0.0, tint = 0.1, glow = 0.0, mat = 0.0;
+  vec2 dir = vec2(0.0);
 
-function buildMasks() {
+  if (ax < 1.0 && y < up && y > dn){
+    // ================= ГЛАЗНОЕ ЯБЛОКО =================
+    // радиус радужки 0.55 радиуса яблока; роговица - сфера, выступает на 0.07
+    const float rL = 0.55, cosL = 0.83516, dI = 0.80, rc = 0.76149, dc = 0.30851;
+    vec3 g = vec3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch));
+    vec3 e1 = normalize(vec3(g.z, 0.0, -g.x));
+    vec3 e2 = cross(g, e1);
+    vec2 pxy = vec2(x, y - SCY);
+    vec3 rd = vec3(0.0, 0.0, -1.0);
+    float dTop = up - y, dBot = y - dn;
+    float occ = mix(0.30, 1.0, smoothstep(0.0, 0.13, dTop)) * mix(0.60, 1.0, smoothstep(0.0, 0.06, dBot));
+    vec3 Ps = vec3(pxy, sqrt(max(1.0 - dot(pxy, pxy), 0.0)));
+    vec3 ns = normalize(Ps + vec3(0.0, 0.0, 1e-4));
+    // роговица - выпуклая линза над радужкой
+    vec3 cc = g * dc;
+    vec2 dxy = pxy - cc.xy;
+    float cz2 = rc * rc - dot(dxy, dxy);
+    bool corn = false;
+    vec3 P = Ps, n = ns;
+    if (cz2 > 0.0){
+      vec3 Pc = vec3(pxy, cc.z + sqrt(cz2));
+      if (dot(Pc, g) > cosL && Pc.z > Ps.z - 0.002){ corn = true; P = Pc; n = normalize(Pc - cc); }
+    }
+    if (corn){
+      // преломление сквозь роговицу -> точка на плоскости радужки
+      vec3 tr = refract(rd, n, 0.7485);
+      float s = (dI - dot(P, g)) / min(dot(tr, g), -0.05);
+      vec3 X = P + tr * s;
+      vec3 qv = X - g * dI;
+      vec2 qq = vec2(dot(qv, e1), dot(qv, e2)) / rL;
+      float rq = length(qq);
+      float phi = atan(qq.y, qq.x);
+      float a01 = phi / TAU + 0.5;
+      float rp = clamp(0.36 * pupil, 0.12, 0.80);
+      float pa = mix(rp, rp * 0.20, slit);
+      float pb = mix(rp, min(0.93, rp * 2.0 + 0.2), slit);
+      float cph = cos(phi), sph = sin(phi);
+      float rP = pa * pb / sqrt(pb * pb * cph * cph + pa * pa * sph * sph);
+      rP *= 1.0 + 0.03 * (pnoise1(a01 * 24.0, 24.0) - 0.5);
+      float irisLight = (0.66 + 0.34 * max(dot(g, Lk), 0.0)) * mix(0.45, 1.0, occ);
+      if (rq >= 1.0){
+        float k = smoothstep(1.0, 1.25, rq);
+        lum = mix(0.05, 0.45, k) * occ; tint = 0.4; mat = 4.0;
+      } else if (rq < rP){
+        float core = 1.0 - smoothstep(0.0, 1.0, rq / max(rP, 0.01));
+        float pg = rage * (0.10 + 0.40 * pulse) * core;
+        lum = 0.015 + pg; tint = 1.0; glow = pg * 1.6; mat = 6.0;
+      } else {
+        // радужка: красные лучи и белые волокна, коллеретка, крипты, борозды, тёмный лимб
+        float u = clamp((rq - rP) / (1.0 - rP), 0.0, 1.0);
+        float wob = 0.10 * sin(u * 6.0 + a01 * TAU * 2.0 + seed);
+        float b1 = pnoise1(a01 * 30.0 + wob + seed * 5.0, 30.0);
+        float b2 = pnoise1(a01 * 74.0 + u * 0.6 + 13.0, 74.0);
+        float f2 = pnoise1(a01 * 170.0 + u * 2.5 + 31.0, 170.0);
+        float inner = 1.0 - smoothstep(0.20, 0.30, u);
+        // светлые волокна - узкие радиальные прожилки, рвутся по радиусу (как на ориентире), а не секторы
+        float red = smoothstep(0.33, 0.45, b1 * 0.45 + b2 * 0.55 + 0.07 * sin(u * 13.0 + b1 * 9.0));
+        red = clamp(max(red, inner) + rage * 0.35, 0.0, 1.0);
+        float cr = 0.30 + 0.05 * (pnoise1(a01 * 14.0 + seed, 14.0) - 0.5) + 0.02 * sin(a01 * TAU * 11.0);
+        float cdu = (u - cr) / 0.04;
+        float coll = exp(-cdu * cdu);
+        float cwv = pcell(vec2(a01 * 26.0, u * 5.5 + seed), 26.0);
+        float crypt = (1.0 - smoothstep(0.14, 0.28, cwv)) * smoothstep(0.14, 0.28, u) * (1.0 - smoothstep(0.55, 0.70, u));
+        float fz = sin(u * 42.0 + 3.0 * pnoise1(a01 * 10.0, 10.0));
+        float fur = smoothstep(0.85, 0.98, fz) * smoothstep(0.58, 0.68, u) * (1.0 - smoothstep(0.84, 0.90, u))
+                  * step(0.40, pnoise1(a01 * 9.0 + 5.0, 9.0));
+        float ruff = 1.0 - smoothstep(0.0, 0.07, u);
+        float limb = smoothstep(mix(0.66, 0.82, det), mix(0.84, 0.93, det), u);
+        float v = mix(0.80 + 0.20 * f2, 0.50 + 0.16 * f2, red) - 0.12 * inner;
+        v += 0.30 * coll * (1.0 - 0.5 * red) - 0.45 * crypt - 0.35 * fur;
+        v = mix(0.44 + 0.10 * f2, v, det);
+        v *= 1.0 - limb;
+        v *= mix(1.0, 0.15, ruff);
+        lum = clamp(v, 0.0, 1.0) * irisLight;
+        tint = mix(1.0, clamp(0.05 + 0.95 * red + 0.5 * ruff - 0.3 * coll, 0.0, 1.0), det);
+        glow = rage * (0.3 + 0.7 * pulse) * (0.3 + 0.7 * red) * (1.0 - limb) * 0.9;
+        mat = 5.0;
+        float fibS = smoothstep(0.72, 0.95, f2) * (1.0 - 0.7 * red) * smoothstep(0.25, 0.40, u) * (1.0 - limb) * (1.0 - fur);
+        vec2 rad = e1.xy * cph + e2.xy * sph;
+        float ra = atan(rad.y, rad.x + 1e-6);
+        dir = strokeV(ra, fibS) + strokeV(ra + PI * 0.5, fur * 0.9);
+      }
+      // отражения на мокрой роговице: окно с переплётом + френель
+      float cosv = max(n.z, 0.0);
+      float F = 0.03 + 0.97 * pow(1.0 - cosv, 5.0);
+      vec3 rr = reflect(rd, n);
+      vec3 wx = normalize(cross(vec3(0.0, 1.0, 0.0), Lw));
+      vec3 wy = cross(Lw, wx);
+      float rz = dot(rr, Lw);
+      vec2 wq = vec2(dot(rr, wx), dot(rr, wy)) / max(rz, 0.05);
+      float wS = mix(2.2, 1.0, det);
+      float win = rz > 0.0 ? (1.0 - smoothstep(0.10 * wS, 0.13 * wS, abs(wq.x))) * (1.0 - smoothstep(0.13 * wS, 0.16 * wS, abs(wq.y))) : 0.0;
+      float mull = max(1.0 - smoothstep(0.008, 0.016, abs(wq.x)), 1.0 - smoothstep(0.008, 0.016, abs(wq.y - 0.02)));
+      win *= 1.0 - 0.85 * mull;
+      vec3 L2 = normalize(vec3(0.42, -0.30, 0.86));
+      float dot2 = smoothstep(0.9970, 0.9988, dot(rr, L2));
+      float spec = clamp(win + 0.75 * dot2 + 0.22 * pow(max(rz, 0.0), 30.0) + 0.5 * F, 0.0, 1.0) * mix(0.35, 1.0, occ);
+      lum = mix(lum, 1.0, spec);
+      tint *= 1.0 - spec;
+      if (spec > 0.5){ mat = 7.0; dir = vec2(0.0); }
+      glow += win * 0.3;
+    } else {
+      // ================= БЕЛОК =================
+      float wrapL = clamp((dot(ns, Lk) + 0.45) / 1.45, 0.0, 1.0);
+      vec3 ln = vec3(dot(ns, e1), dot(ns, e2), dot(ns, g));
+      vec2 vp = ln.xy / (ln.z + 1.3) * 4.2 + seed * 13.0;
+      vec2 wv = vp + 0.35 * vec2(fbm(vp * 1.7), fbm(vp * 1.7 + 5.2));
+      float r1 = 1.0 - abs(fbm(wv * 1.25) * 2.0 - 1.0);
+      float r2 = 1.0 - abs(vnoise(wv * 3.3 + 7.0) * 2.0 - 1.0);
+      float away = 1.0 - smoothstep(0.15, 0.75, ln.z);
+      float bl = max(rage, blood);
+      float wdt = mix(0.035, 0.09, bl);
+      float vein = smoothstep(1.0 - wdt, 1.0, r1) * (0.30 + 0.70 * away);
+      vein = max(vein, smoothstep(1.0 - wdt * 0.6, 1.0, r2) * away * 0.75);
+      float mott = fbm(vp * 2.3 + 3.0);
+      lum = (0.16 + 0.46 * wrapL) * occ * (0.88 + 0.22 * mott);
+      lum *= 1.0 - 0.60 * smoothstep(cosL - 0.13, cosL, ln.z);
+      lum *= mix(0.55, 1.0, smoothstep(0.0, 0.10, min(dTop, dBot)));
+      float corner = smoothstep(0.55, 1.0, ax);
+      lum *= 1.0 - 0.60 * corner;
+      tint = 0.05 + 0.30 * corner + 0.18 * rage;
+      float vv = vein * (0.6 + 0.4 * bl);
+      lum = mix(lum, max(lum * 0.8, 0.40 * occ + 0.10), vv);
+      tint = mix(tint, 1.0, vv);
+      mat = vv > 0.45 ? 8.0 : 4.0;
+      vec3 rr = reflect(rd, ns);
+      float sp = pow(max(dot(rr, Lw), 0.0), 260.0) * 0.45 * occ;
+      lum = mix(lum, 1.0, sp); tint *= 1.0 - sp;
+      float car = 1.0 - smoothstep(-0.93, -0.80, x);
+      if (car > 0.0){
+        float lumpy = vnoise(p * 38.0 + seed);
+        lum = mix(lum, (0.30 + 0.30 * lumpy) * occ, car);
+        tint = mix(tint, 0.75, car);
+        if (car > 0.5) mat = 9.0;
+      }
+    }
+    // слёзная плёнка у нижнего века и тень от ресниц
+    float tear = (1.0 - smoothstep(0.0, 0.024, dBot)) * (0.5 + 0.5 * vnoise(vec2(x * 28.0 + seed, uTime * 0.4)));
+    tear *= 1.0 - smoothstep(0.75, 0.98, ax);
+    lum = max(lum, tear * 0.72); tint = mix(tint, 0.12, tear * 0.7);
+    if (tear > 0.5) mat = 10.0;
+    lum *= mix(0.35, 1.0, smoothstep(0.0, 0.03, dTop));
+  } else {
+    // ================= ВЕКИ, РЕСНИЦЫ, КОЖА =================
+    bool above;
+    float dist;
+    if (ax < 1.0){ above = y >= up; dist = above ? y - up : dn - y; }
+    else { float cy = 0.035 * sign(x); above = y > cy; dist = length(vec2(ax - 1.0, y - cy)); }
+    const float mU = 0.045, mD = 0.026;
+    float h = dist - (above ? mU : mD);
+    mat = 1.0; tint = 0.12;
+    if (ax < 1.0 && above && h < 0.0){
+      lum = 0.015; mat = 2.0;
+    } else if (ax < 1.0 && !above && h < 0.0){
+      float k = dist / mD;
+      lum = 0.20 + 0.12 * vnoise(vec2(x * 24.0, seed)) + 0.30 * (1.0 - smoothstep(0.0, 0.45, k));
+      tint = 0.82; mat = 2.0;
+    } else {
+      float hh = max(h, 0.0);
+      float skin, ang, sS;
+      float upRest = lidY(x, 1.0, pitch, 0.0, 0.0).x;
+      if (above){
+        float creaseH = 0.15 + max(0.0, upRest - up) * 0.9;
+        float k = clamp(hh / creaseH, 0.0, 1.0);
+        float lidSkin = (0.10 + 0.18 * smoothstep(0.0, 0.85, k)) * (1.0 - 0.6 * smoothstep(0.85, 1.0, k));
+        float cdh = (hh - creaseH) / 0.022;
+        float crease = exp(-cdh * cdh);
+        float brow = 0.18 * smoothstep(creaseH, creaseH + 0.10, hh) * (1.0 - smoothstep(creaseH + 0.16, creaseH + 0.55, hh));
+        skin = (hh < creaseH ? lidSkin : brow) * (1.0 - 0.9 * crease);
+        float folds = smoothstep(0.62, 0.95, sin(hh * 95.0 + 3.0 * vnoise(vec2(x * 3.0, hh * 4.0) + seed)));
+        sS = folds * smoothstep(0.02, 0.06, hh) * (hh < creaseH ? 0.75 : 0.45);
+        ang = atan(slopeU * exp(-hh * 3.0));
+      } else {
+        float bag = 0.16 * smoothstep(0.0, 0.05, hh) * (1.0 - smoothstep(0.10, 0.16, hh));
+        float tdh = (hh - 0.17) / 0.03;
+        float trough = exp(-tdh * tdh);
+        float cheek = 0.13 * smoothstep(0.16, 0.24, hh) * (1.0 - smoothstep(0.30, 0.65, hh));
+        skin = (bag + cheek) * (1.0 - 0.85 * trough);
+        float folds = smoothstep(0.6, 0.95, sin(hh * 80.0 + 2.5 * vnoise(vec2(x * 3.0, hh * 4.0) + seed + 3.0)));
+        sS = folds * 0.6 * smoothstep(0.02, 0.05, hh);
+        ang = atan(slopeD * exp(-hh * 3.0));
+      }
+      if (x > 0.75){
+        // «гусиные лапки» у внешнего уголка
+        vec2 cp = vec2(x - 1.03, y - 0.035);
+        float ca = atan(cp.y, cp.x);
+        float crr = length(cp);
+        float rays = smoothstep(0.72, 0.97, sin(ca * 15.0 + 2.0 * vnoise(vec2(ca * 3.0, crr * 6.0) + seed)));
+        float m = smoothstep(0.0, 0.06, crr) * (1.0 - smoothstep(0.16, 0.40, crr));
+        float cf = rays * m;
+        if (cf > sS){ sS = cf * 0.9; ang = ca; }
+        skin = max(skin, 0.16 * m);
+      }
+      float grain = fbm(p * vec2(15.0, 21.0) + seed * 5.0);
+      // редкие светлые островки фактуры, как на ксерокопии
+      float speck = smoothstep(0.60, 0.78, fbm(p * vec2(6.0, 9.0) + seed * 3.0 + 11.0));
+      skin = skin * (0.45 + 0.90 * grain) + 0.26 * speck * smoothstep(0.03, 0.10, hh);
+      float fall = 1.0 - smoothstep(uSkinR * 0.62, uSkinR, length(p * vec2(0.82, 1.30)));
+      lum = skin * fall * mix(0.45, 1.0, det);
+      tint = 0.10 + 0.40 * smoothstep(0.55, 0.85, vnoise(p * 5.0 + seed)) + 0.25 * rage;
+      dir = strokeV(ang, sS * fall * mix(0.3, 1.0, det));
+      // ресницы
+      if (ax < 1.0){
+        if (above){
+          float lh = dist - mU * 0.4;
+          float th = mix(-0.30, 0.95, clamp((x + 1.0) * 0.5, 0.0, 1.0)) + slopeU * 0.25;
+          float thh = th * (1.0 - 1.3 * clamp(lh, 0.0, 0.25));
+          float xb = x - tan(th) * lh * 0.75 - tan(thh) * lh * 0.25;
+          float lx = xb * 50.0 * lashK + seed * 17.0;
+          float id = floor(lx), fr = fract(lx);
+          float rA = hash12(vec2(id, seed)), rB = hash12(vec2(id, seed + 7.3));
+          float len = (0.07 + 0.09 * rA) * (1.0 - 0.6 * pow(abs(xb), 3.0));
+          float tt = clamp(lh / len, 0.0, 1.0);
+          float thick = mix(0.20, 0.05, tt);
+          float on = (1.0 - smoothstep(thick, thick + 0.10, abs(fr - 0.5 - (rB - 0.5) * 0.4)))
+                   * step(0.0, lh) * (1.0 - smoothstep(0.80, 1.0, tt)) * fall;
+          if (on > 0.02){
+            lum = mix(lum, 0.55 + 0.25 * rA, on);
+            tint = mix(tint, 0.22, on);
+            dir = mix(dir, strokeV(PI * 0.5 - thh, 1.0), on);
+            if (on > 0.5) mat = 3.0;
+          }
+        } else {
+          float lh = dist - mD * 0.5;
+          float th = mix(-0.25, 0.75, clamp((x + 1.0) * 0.5, 0.0, 1.0));
+          float xb = x - tan(th) * lh;
+          float lx = xb * 28.0 * lashK + seed * 11.0;
+          float id = floor(lx), fr = fract(lx);
+          float rA = hash12(vec2(id, seed + 3.0));
+          float len = (0.03 + 0.04 * rA) * (1.0 - 0.7 * xb * xb) * step(0.35, rA);
+          float tt = lh / max(len, 1e-3);
+          float on = (1.0 - smoothstep(0.10, 0.20, abs(fr - 0.5))) * step(0.0, lh) * step(tt, 1.0) * step(1e-3, len) * fall;
+          if (on > 0.02){
+            lum = mix(lum, 0.42, on); tint = mix(tint, 0.30, on);
+            dir = mix(dir, strokeV(-PI * 0.5 + th, 1.0), on);
+          }
+        }
+      }
+    }
+  }
+  o.lum = lum; o.tint = tint; o.glow = glow; o.mat = mat; o.dir = dir;
+  return o;
+}
+
+// упорядоченный растр 4x4 (Байер) для точек Брайля и четвертей блоков
+const int BAY[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+void main(){
+  vec2 cell = floor(gl_FragCoord.xy);
+  float n = 0.0, sL = 0.0, sT = 0.0, wT = 0.0, sG = 0.0, mat = 0.0;
+  vec2 sD = vec2(0.0);
+  // uSub: 0 - обычные знаки, 1 - четверти 2x2, 2 - точки Брайля 2x4 (при слабом железе 2x2 на 4 ряда)
+  int nSub = uSub == 2 ? (uSS >= 2 ? 8 : 4) : 4;
+  int ns = uSub == 0 ? uSS : nSub;
+  float nRowS = float(nSub / 2);
+  float sub[8];
+  for (int k = 0; k < 8; k++){
+    if (k >= ns) break;
+    vec2 off = vec2(0.0);
+    if (uSub > 0) off = vec2(float(k & 1) * 0.5 - 0.25, 0.5 - (float(k >> 1) + 0.5) / nRowS);
+    else if (uSS == 2) off = k == 0 ? vec2(-0.25, -0.25) : vec2(0.25, 0.25);
+    else if (uSS >= 4) off = k == 0 ? vec2(-0.125, -0.375) : k == 1 ? vec2(0.375, -0.125) : k == 2 ? vec2(0.125, 0.375) : vec2(-0.375, 0.125);
+    vec2 px = (cell + 0.5 + off) * uCell;
+    int best = 0; float bd = 1e9;
+    for (int i = 0; i < MAXE; i++){
+      if (i >= uN) break;
+      vec2 q = (px - uEA[i].xy) / uEA[i].z;
+      float d = length(q * vec2(0.80, 1.35));
+      if (d < bd){ bd = d; best = i; }
+    }
+    Smp s = eyeSample((px - uEA[best].xy) / uEA[best].z, best);
+    float w = max(s.lum, 0.02);
+    sL += s.lum; sT += s.tint * w; wT += w; sG += s.glow; sD += s.dir;
+    if (k == 0) mat = s.mat;
+    sub[k] = s.lum;
+    n += 1.0;
+  }
+  float lum = sL / n, tint = sT / max(wT, 1e-4), glow = sG / n;
+  o0 = vec4(clamp(lum, 0.0, 1.0), clamp(tint, 0.0, 1.0), clamp(glow, 0.0, 1.0), mat / 255.0);
+  if (uSub > 0){
+    // маска: бит k = ряд сверху * 2 + столбец; порог - по матрице Байера в общей сетке подклеток
+    int rowsC = uSub == 1 ? 2 : 4, m = 0;
+    ivec2 ic = ivec2(cell);
+    for (int k = 0; k < 8; k++){
+      if (k >= rowsC * 2) break;
+      int cx = k & 1, ry = k >> 1;
+      float l = (uSub == 2 && nSub == 4) ? sub[(ry >> 1) * 2 + cx] : sub[k];
+      ivec2 gp = ivec2(ic.x * 2 + cx, ic.y * rowsC + (rowsC - 1 - ry));
+      float cov = l < 0.04 ? 0.0 : 0.04 + 0.96 * pow((l - 0.04) / 0.96, uSub == 1 ? 1.15 : 0.95);
+      if (cov > (float(BAY[(gp.y & 3) * 4 + (gp.x & 3)]) + 0.5) / 16.0) m |= 1 << k;
+    }
+    o1 = vec4(float(m) / 255.0, 0.0, 0.0, 1.0);
+    return;
+  }
+  vec2 dd = sD / n;
+  float str = length(dd);
+  float ang = str > 1e-4 ? 0.5 * atan(dd.y, dd.x) : 0.0;
+  if (ang < 0.0) ang += PI;
+  o1 = vec4(clamp(str, 0.0, 1.0), ang / PI, 0.0, 1.0);
+}`;
+
+// --- проход 2: размытие для свечения (на сетке символов) ---
+const FS_BLUR = `#version 300 es
+precision highp float;
+precision highp int;
+uniform sampler2D uSrc;
+uniform int uFromScene;
+uniform vec2 uDir;
+uniform vec3 uInkA, uInkB;
+out vec4 frag;
+vec3 srcCol(ivec2 c){
+  vec4 a = texelFetch(uSrc, c, 0);
+  if (uFromScene == 1){
+    vec3 base = mix(uInkA, uInkB, a.g);
+    return base * (smoothstep(0.35, 1.0, a.r) * 0.7 + a.b * 1.2);
+  }
+  return a.rgb;
+}
+void main(){
+  ivec2 c = ivec2(gl_FragCoord.xy);
+  ivec2 sz = textureSize(uSrc, 0) - 1;
+  float w[5] = float[5](0.2270, 0.1945, 0.1216, 0.0540, 0.0162);
+  vec3 s = srcCol(c) * w[0];
+  for (int i = 1; i < 5; i++){
+    ivec2 d = ivec2(uDir * float(i));
+    s += (srcCol(clamp(c + d, ivec2(0), sz)) + srcCol(clamp(c - d, ivec2(0), sz))) * w[i];
+  }
+  frag = vec4(s, 1.0);
+}`;
+
+// --- проход 3: символы на экран + сбои, рассыпание, свечение, ЭЛТ ---
+const FS_COMPOSE = `#version 300 es
+precision highp float;
+precision highp int;
+${COMMON}
+uniform sampler2D uS0, uS1, uGlowT, uAtlas, uLut;
+uniform vec2 uCell, uGrid, uScreen;
+uniform ivec4 uDirG;
+uniform int uNRand, uRainG, uStroke, uSub;
+uniform vec3 uBg, uInkA, uInkB, uDeep, uAbX;
+uniform float uTime, uGlitch, uSeed, uGlowAmt, uCRT, uSafe, uDecodeT, uFall, uFallSeed, uFlash;
+out vec4 frag;
+
+int glyphFor(vec4 a, vec4 b){
+  if (uStroke == 1 && b.r > 0.36 && a.r > 0.09){
+    float ang = b.g * PI;
+    float aD = atan(uCell.y, uCell.x);
+    float d0 = min(ang, PI - ang), d1 = abs(ang - aD), d2 = abs(ang - 0.5 * PI), d3 = abs(ang - (PI - aD));
+    int gi = uDirG.x; float m = d0;
+    if (d1 < m){ m = d1; gi = uDirG.y; }
+    if (d2 < m){ m = d2; gi = uDirG.z; }
+    if (d3 < m){ m = d3; gi = uDirG.w; }
+    return gi;
+  }
+  int li = int(clamp(a.r, 0.0, 1.0) * 255.0 + 0.5);
+  return int(texelFetch(uLut, ivec2(li, 0), 0).r * 255.0 + 0.5);
+}
+float gmask(int gi, vec2 local){
+  if (gi <= 0) return 0.0;
+  int cw = int(uCell.x), ch = int(uCell.y);
+  return texelFetch(uAtlas, ivec2(gi * cw + int(local.x), ch - 1 - int(local.y)), 0).r;
+}
+// четверти и точки Брайля рисуются по маске из сцены, а не из шрифта: одинаково на всех системах
+float subMask(float bm, vec2 local){
+  int m = int(bm * 255.0 + 0.5);
+  if (m == 0) return 0.0;
+  if (uSub == 1){
+    ivec2 q = ivec2(step(uCell * 0.5, local));
+    if (((m >> ((1 - q.y) * 2 + q.x)) & 1) == 0) return 0.0;
+    // зазор в 1 пиксель между соседними клетками - сетка знаков остаётся видна
+    return uCell.x >= 6.0 ? step(local.x, uCell.x - 1.0) * step(1.0, local.y) : 1.0;
+  }
+  vec2 pitch = uCell / vec2(2.0, 4.0);
+  vec2 g = local / pitch;
+  ivec2 d = ivec2(min(g, vec2(1.999, 3.999)));
+  if (((m >> ((3 - d.y) * 2 + d.x)) & 1) == 0) return 0.0;
+  vec2 f = (g - vec2(d) - 0.5) * pitch;
+  float r = 0.40 * min(pitch.x, pitch.y) + 0.15;
+  return clamp(r + 0.5 - length(f), 0.0, 1.0);
+}
+vec3 ink(vec4 a){
+  vec3 base = mix(uInkA, uInkB, a.g);
+  vec3 c = mix(uDeep, base, smoothstep(0.02, 0.5, a.r));
+  c *= 0.62 + 0.55 * a.r;
+  return c + uInkB * a.b * 0.9;
+}
+bool inGrid(ivec2 c){ return c.x >= 0 && c.y >= 0 && float(c.x) < uGrid.x && float(c.y) < uGrid.y; }
+
+void main(){
+  vec2 fc = gl_FragCoord.xy;
+  ivec2 cell = ivec2(floor(fc / uCell));
+  vec2 local = fc - vec2(cell) * uCell;
+  ivec2 src = cell;
+  float g = uGlitch;
+  if (g > 0.001){
+    float bandH = 1.0 + floor(hash11(uSeed * 1.7) * 5.0);
+    float band = floor(float(cell.y) / bandH);
+    if (hash12(vec2(band, uSeed)) < g * 0.45)
+      src.x -= int(floor((hash12(vec2(band, uSeed + 3.1)) - 0.5) * g * uGrid.x * 0.35));
+  }
+  bool rain = false;
+  if (uFall > 0.0){
+    float d = hash11(float(cell.x) * 0.37 + uFallSeed) * 0.55;
+    float pr = max(0.0, uFall * 1.6 - d);
+    float off = floor(pr * pr * uGrid.y * 1.4);
+    src.y += int(off);
+    if (off > 0.0 && float(src.y) >= uGrid.y){
+      float hr = hash12(vec2(float(cell.x), floor(float(cell.y) * 0.5 + uTime * 20.0)));
+      rain = hr < 0.10 * (1.0 - smoothstep(0.6, 1.2, uFall)) + 0.02;
+    }
+  }
+  vec4 a = vec4(0.0), b = vec4(0.0);
+  int gi = 0;
+  bool sub = uSub > 0;
+  if (inGrid(src)){ a = texelFetch(uS0, src, 0); b = texelFetch(uS1, src, 0); gi = sub ? (b.r > 0.002 ? 1 : 0) : glyphFor(a, b); }
+  // проявление (старт и сборка после разлома)
+  float rv = uTime - uDecodeT;
+  if (rv < 3.0){
+    vec2 cc = (vec2(cell) + 0.5) / uGrid - 0.5;
+    float trv = 0.10 + length(cc * vec2(1.0, 0.75)) * 1.5 + hash12(vec2(cell)) * 0.55;
+    if (rv < trv){
+      bool lit = a.r > 0.03;
+      float hz = hash12(vec2(cell) + floor(uTime * 16.0) * vec2(0.131, 0.717));
+      bool front = rv > trv - 0.7;
+      gi = (front && lit && hz < 0.45) ? 1 + int(hz / 0.45 * float(uNRand - 1)) : 0;
+      a = vec4(0.45, 1.0, 0.15, 0.0);
+      sub = false;
+    }
+  }
+  if (rain){ gi = uRainG; a = vec4(0.45, 0.2, 0.0, 0.0); sub = false; }
+  vec3 col = uBg;
+  float m0 = sub ? subMask(b.r, local) : gmask(gi, local);
+  vec3 c0 = ink(a);
+  if (gi == uDirG.x || gi == uDirG.y || gi == uDirG.z || gi == uDirG.w) c0 *= 1.25;
+  col = mix(col, c0, m0);
+  // расслоение цвета
+  if (g > 0.02){
+    int ca = 1 + int(g * 4.0);
+    ivec2 sL = src - ivec2(ca, 0), sR = src + ivec2(ca, 0);
+    float mL = 0.0, mR = 0.0;
+    if (inGrid(sL)){ vec4 aL = texelFetch(uS0, sL, 0), bL = texelFetch(uS1, sL, 0); mL = (uSub > 0 ? subMask(bL.r, local) : gmask(glyphFor(aL, bL), local)) * smoothstep(0.05, 0.4, aL.r); }
+    if (inGrid(sR)){ vec4 aR = texelFetch(uS0, sR, 0), bR = texelFetch(uS1, sR, 0); mR = (uSub > 0 ? subMask(bR.r, local) : gmask(glyphFor(aR, bR), local)) * smoothstep(0.05, 0.4, aR.r); }
+    float k = min(1.0, g * 1.8);
+    col = max(col, uAbX * max(mL - m0, 0.0) * k);
+    col = max(col, uInkB * 1.1 * max(mR - m0, 0.0) * k);
+  }
+  // блоки инверсии
+  if (g > 0.25 && uSafe < 0.5){
+    vec2 bsz = vec2(4.0 + floor(hash11(uSeed + 1.3) * 12.0), 1.0 + floor(hash11(uSeed + 2.7) * 3.0));
+    vec2 bc = floor(vec2(cell) / bsz);
+    if (hash12(bc + uSeed * 1.37) < (g - 0.25) * 0.05){
+      int rg = 1 + int(hash12(vec2(cell) + uSeed) * float(max(uNRand - 1, 1)));
+      col = mix(uInkB * 0.85, uBg, gmask(rg, local));
+    }
+  }
+  if (uGlowAmt > 0.0){
+    // свечение берётся там же, откуда символ: при разломе и сдвигах падает вместе с ним
+    vec2 gsrc = vec2(src) + local / uCell;
+    vec3 gw = inGrid(src) ? texture(uGlowT, gsrc / uGrid).rgb : vec3(0.0);
+    col += gw * uGlowAmt * (1.0 - 0.5 * m0);
+  }
+  if (gi == 0){
+    float dz = hash12(vec2(cell) + floor(uTime * 1.3) * vec2(3.1, 1.7));
+    if (dz > 0.9972) col += uInkA * 0.12 * gmask(1, local);
+  }
+  if (uCRT > 0.5){
+    col *= 0.80 + 0.20 * sin(fc.y * 1.5707963);
+    vec2 v = fc / uScreen - 0.5;
+    col *= 1.0 - dot(v, v) * 0.7;
+    col += uInkB * 0.015;
+  }
+  col += uInkB * uFlash * 0.12;
+  col += (hash12(fc + fract(uTime * 7.13) * 91.7) - 0.5) * 0.016;
+  frag = vec4(col, 1.0);
+}`;
+
+// ---------------------------------------------------------------------
+//  WebGL: программы, текстуры, буферы
+// ---------------------------------------------------------------------
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    const log = gl.getShaderInfoLog(s);
+    console.error(log + '\n' + src.split('\n').map((l, i) => (i + 1) + ': ' + l).join('\n'));
+    throw new Error('shader: ' + log);
+  }
+  return s;
+}
+function program(fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, VS));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('link: ' + gl.getProgramInfoLog(p));
+  const u = {};
+  const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) {
+    const info = gl.getActiveUniform(p, i);
+    u[info.name.replace(/\[0\]$/, '')] = gl.getUniformLocation(p, info.name);
+  }
+  return { p, u };
+}
+function makeTex(w, h, internal, format, type, filter, data) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, format, type, data || null);
+  return t;
+}
+function makeFbo(texs) {
+  const f = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+  texs.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0));
+  gl.drawBuffers(texs.map((_, i) => gl.COLOR_ATTACHMENT0 + i));
+  const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  if (st !== gl.FRAMEBUFFER_COMPLETE) throw new Error('framebuffer ' + st);
+  return f;
+}
+
+let P = null, vao = null;
+let texS0, texS1, fboS, texG1, texG2, fboG1, fboG2, texAtlas, texLut;
+let gridKey = '';
+function initGL() {
+  P = { scene: program(FS_SCENE), blur: program(FS_BLUR), comp: program(FS_COMPOSE) };
+  vao = gl.createVertexArray();
+  gridKey = ''; atlasKey = '';
+}
+function freeGrid() {
+  for (const t of [texS0, texS1, texG1, texG2]) if (t) gl.deleteTexture(t);
+  for (const f of [fboS, fboG1, fboG2]) if (f) gl.deleteFramebuffer(f);
+}
+function buildGrid() {
+  freeGrid();
+  texS0 = makeTex(cols, rows, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.NEAREST);
+  texS1 = makeTex(cols, rows, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.NEAREST);
+  texG1 = makeTex(cols, rows, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR);
+  texG2 = makeTex(cols, rows, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR);
+  fboS = makeFbo([texS0, texS1]);
+  fboG1 = makeFbo([texG1]);
+  fboG2 = makeFbo([texG2]);
+}
+
+// ---------------------------------------------------------------------
+//  Атлас символов: замер заливки каждого знака -> шкала яркости
+// ---------------------------------------------------------------------
+let atlas = null, atlasKey = '';
+function buildAtlas() {
+  const key = S.glyphs + ':' + cw + 'x' + ch;
+  if (key === atlasKey) return;
+  atlasKey = key;
+  const set = GLYPHSETS[S.glyphs];
   const oc = document.createElement('canvas'); oc.width = cw; oc.height = ch;
   const o = oc.getContext('2d', { willReadFrequently: true });
-  const fs = Math.max(6, Math.round(ch * 0.86));
-  masks = [];
-  for (const c of GLYPHS) {
+  const weight = cw < 9 ? 'bold' : '600';
+  o.font = `${weight} 100px ${FONT}`;
+  const adv = o.measureText('M').width / 100 || 0.55;
+  const fpx = Math.max(5, Math.min(cw / adv * 0.98, ch * 0.92));
+  const render = (c) => {
     o.fillStyle = '#000'; o.fillRect(0, 0, cw, ch);
-    o.fillStyle = '#fff'; o.font = `bold ${fs}px Consolas, 'Courier New', monospace`;
+    o.fillStyle = '#fff'; o.font = `${weight} ${fpx}px ${FONT}`;
     o.textAlign = 'center'; o.textBaseline = 'middle';
-    o.fillText(c, cw / 2, ch / 2 + 0.5);
-    const d = o.getImageData(0, 0, cw, ch).data, m = new Uint8Array(cw * ch);
-    for (let i = 0; i < m.length; i++) m[i] = d[i * 4];
-    masks.push(m);
+    o.fillText(c, cw / 2, ch / 2 + fpx * 0.04);
+    const d = o.getImageData(0, 0, cw, ch).data;
+    const m = new Uint8Array(cw * ch); let sum = 0;
+    for (let i = 0; i < m.length; i++) { m[i] = d[i * 4]; sum += m[i]; }
+    return { c, m, cov: sum / (255 * cw * ch) };
+  };
+  const dens = [];
+  for (const c of new Set(Array.from(set.chars))) {
+    if (c === ' ') continue;
+    const r = render(c);
+    if (r.cov > 0.004) dens.push(r);
+  }
+  dens.sort((p, q) => p.cov - q.cov);
+  const N = Math.min(24, dens.length);
+  const minC = dens[0].cov, maxC = dens[dens.length - 1].cov;
+  const chosen = [];
+  for (let k = 0; k < N; k++) {
+    const target = minC + (maxC - minC) * (N === 1 ? 1 : k / (N - 1));
+    let best = null, bd = 1e9;
+    for (const d of dens) { if (chosen.includes(d)) continue; const dd = Math.abs(d.cov - target); if (dd < bd) { bd = dd; best = d; } }
+    if (best) chosen.push(best);
+  }
+  chosen.sort((p, q) => p.cov - q.cov);
+  const glyphs = [render(' '), ...chosen];
+  const dirIdx = [0, 0, 0, 0];
+  if (set.dir) set.dir.forEach((c, k) => { dirIdx[k] = glyphs.length; glyphs.push(render(c)); });
+  const rainIdx = glyphs.length; glyphs.push(render(set.dir ? '|' : (chosen[Math.floor(N * 0.6)] || chosen[0]).c));
+  const nG = glyphs.length;
+  const data = new Uint8Array(nG * cw * ch);
+  glyphs.forEach((gph, gi) => {
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) data[y * nG * cw + gi * cw + x] = gph.m[y * cw + x];
+  });
+  const lut = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) {
+    const l = i / 255;
+    if (l < 0.04) { lut[i] = 0; continue; }
+    const target = minC + (maxC - minC) * Math.pow((l - 0.04) / 0.96, 0.9);
+    let best = 1, bd = 1e9;
+    for (let k = 0; k < chosen.length; k++) { const dd = Math.abs(chosen[k].cov - target); if (dd < bd) { bd = dd; best = k + 1; } }
+    lut[i] = best;
+  }
+  if (texAtlas) gl.deleteTexture(texAtlas);
+  if (texLut) gl.deleteTexture(texLut);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  texAtlas = makeTex(nG * cw, ch, gl.R8, gl.RED, gl.UNSIGNED_BYTE, gl.NEAREST, data);
+  texLut = makeTex(256, 1, gl.R8, gl.RED, gl.UNSIGNED_BYTE, gl.NEAREST, lut);
+  atlas = { chars: glyphs.map((gph) => gph.c), lut, dirIdx, hasDir: !!set.dir, rainIdx, nRand: chosen.length + 1, sub: set.sub || 0 };
+}
+
+// ---------------------------------------------------------------------
+//  Размеры, качество
+// ---------------------------------------------------------------------
+let VW = 0, VH = 0, W = 0, H = 0, dpr = 1, cw = 7, ch = 13, cols = 1, rows = 1;
+const QL = [{ ss: 4, mul: 1 }, { ss: 2, mul: 1 }, { ss: 1, mul: 1 }, { ss: 1, mul: 1.25 }, { ss: 1, mul: 1.5 }];
+const perf = { level: clamp(+(qs.get('q') ?? (coarse ? 1 : 0)), 0, 4) || 0, fixed: qs.has('q'), ema: 0, since: 0, prev: 0, check: false, locked: false };
+let needResize = true;
+function doResize() {
+  needResize = false;
+  VW = innerWidth; VH = innerHeight;
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = Math.max(1, Math.round(VW * dpr)); H = Math.max(1, Math.round(VH * dpr));
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const cellCss = S.density * QL[perf.level].mul;
+  cw = Math.max(3, Math.round(cellCss * dpr));
+  ch = Math.max(5, Math.round(cw * 1.8));
+  cols = Math.ceil(W / cw); rows = Math.ceil(H / ch);
+  const k = cols + 'x' + rows;
+  if (k !== gridKey) { gridKey = k; buildGrid(); }
+  buildAtlas();
+  layoutEyes();
+}
+addEventListener('resize', () => { needResize = true; });
+function setLevel(l) {
+  const old = QL[perf.level];
+  perf.level = l;
+  if (QL[l].mul !== old.mul) needResize = true;
+}
+// Качество снижается ступенями, пока кадр дольше 21 мс. Если ступень не помогла
+// (браузер сам держит 30 кадров/с, экономия батареи), откатываемся и больше не трогаем.
+function perfTick(dt, t) {
+  if (perf.fixed || perf.locked || document.hidden) return;
+  const ms = Math.min(dt * 1000, 100);
+  perf.ema = perf.ema ? perf.ema * 0.94 + ms * 0.06 : ms;
+  if (!perf.since) { perf.since = t; return; }
+  if (t - perf.since < 2.5) return;
+  if (perf.check) {
+    perf.check = false;
+    if (perf.ema > perf.prev * 0.88) { setLevel(perf.level - 1); perf.locked = true; return; }
+  }
+  if (perf.ema > 21 && perf.level < QL.length - 1) {
+    perf.prev = perf.ema; setLevel(perf.level + 1); perf.since = t; perf.check = true;
   }
 }
 
-function resize() {
-  cssW = innerWidth; cssH = innerHeight;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  cols = Math.max(72, Math.min(220, Math.floor(cssW / 6.5)));
-  cellCssW = cssW / cols; cellCssH = cellCssW * 1.75;
-  rows = Math.ceil(cssH / cellCssH);
-  cw = Math.max(5, Math.min(9, Math.round(cellCssW * dpr)));
-  ch = Math.round(cw * 1.75);
-  W = cols * cw; H = rows * ch;
-  cv.width = W; cv.height = H;
-  cv.style.width = cssW + 'px'; cv.style.height = (rows * cellCssH) + 'px';
-  img = ctx.createImageData(W, H); buf = new Uint32Array(img.data.buffer);
-  const n = cols * rows;
-  lum = new Float32Array(n); cR = new Uint8Array(n); cG = new Uint8Array(n); cB = new Uint8Array(n);
-  outI = new Uint8Array(n); outR = new Uint8Array(n); outG = new Uint8Array(n); outB = new Uint8Array(n);
-  colX = new Float32Array(cols); colTop = new Float32Array(cols); colBot = new Float32Array(cols);
-  rowShift = new Int16Array(rows); dropDelay = new Float32Array(cols);
-  for (let i = 0; i < cols; i++) dropDelay[i] = rnd() * 0.6;
-  EW = Math.min(cssW * 0.46, cssH * 0.82);   // полуширина глаза в css-пикселях
-  ECX = cssW / 2; ECY = cssH * 0.5;
-  buildMasks();
-}
-addEventListener('resize', resize);
-
-// ---------- состояние ----------
-const S = {
-  yaw: 0, pitch: 0, tyaw: 0, tpitch: 0, pupil: 1, open: 0.86, threat: 0, spike: 0, glitch: 0,
-  blinkT: -9, nextBlink: 2.5, mx: null, my: null, lastMove: -99, speed: 0,
-  wx: 0, wy: 0, wanderNext: 0, nextShift: 0, nextSpike: 6, dis: -1, blocks: [], touch: false, hud: true,
+// ---------------------------------------------------------------------
+//  Мир: настроение, курсор, события
+// ---------------------------------------------------------------------
+const world = {
+  rage: 0, rageHold: 0, surprise: 0, sleepy: 0, asleep: false, interest: 0,
+  glitch: 0, spike: 0, seed: 1, nextSeed: 0, nextSpike: 7, flash: 0,
+  fall: -1, fallSeed: 0, decodeT: 0, lastActive: 0, clicks: [],
+  bpm: 60, beat: 0, pulse: 0, debugTarget: null,
 };
+const ptr = { x: null, y: null, tm: -99, speed: 0, inside: false, leftAt: -99, swipeT: -99, downT: -99, downX: 0, downY: 0, type: 'mouse' };
 
-function update(dt, t) {
-  const idle = S.mx === null || t - S.lastMove > 4;
-  let near = 9;
-  if (idle) {
-    if (t > S.wanderNext) {
-      S.wx = (rnd() * 2 - 1) * 0.6; S.wy = (rnd() * 2 - 1) * 0.35;
-      S.wanderNext = t + 0.9 + rnd() * 2.4;
+// ---------------------------------------------------------------------
+//  Глаз: саккады, плавное слежение, моргание, зрачок, эмоции
+// ---------------------------------------------------------------------
+class Eye {
+  constructor(x, y, s, seed, idx) {
+    Object.assign(this, { x, y, s, seed, idx });
+    this.yaw = 0; this.pitch = 0; this.sacc = null; this.pend = -1; this.lastSacc = 0;
+    this.nextMicro = 0.6 + rnd(); this.wx = 0; this.wy = 0; this.nextWander = 0;
+    this.blinkT0 = -9; this.bc = 0.08; this.bh = 0.04; this.bo = 0.18; this.bd = 1;
+    this.nextBlink = 1.4 + rnd() * 3;
+    this.baseOpen = 0; this.open = 0; this.pupil = 1.25; this.slit = 0;
+    this.squint = 0; this.widen = 0; this.linger = 0; this.near = 0;
+    this.nextPeek = 8 + rnd() * 8; this.peekT = -9;
+    this.lat = idx === 0 ? 0.06 : 0.04 + rnd() * 0.15;
+    this.jx = 0; this.jy = 0;
+  }
+  blink(t, depth = 1) {
+    if (t - this.blinkT0 < this.bc + this.bh + this.bo + 0.05 && t >= this.blinkT0) return;
+    this.blinkT0 = t; this.bd = depth;
+    this.bc = 0.065 + rnd() * 0.03; this.bh = 0.02 + rnd() * 0.05; this.bo = 0.13 + rnd() * 0.09;
+  }
+  closeAmt(t) {
+    const k = t - this.blinkT0;
+    if (k < 0) return 0;
+    if (k < this.bc) { const u = k / this.bc; return this.bd * u * u; }
+    if (k < this.bc + this.bh) return this.bd;
+    const v = (k - this.bc - this.bh) / this.bo;
+    return v < 1 ? this.bd * (1 - v) * (1 - v) : 0;
+  }
+  update(dt, t, tgt) {
+    // --- куда смотреть
+    let ty, tp;
+    if (tgt) {
+      // в рое глаза мелкие и далеко от курсора: «зритель» дальше, иначе все косят до упора и радужка уходит в угол
+      const D = 0.55 * this.s + 0.33 * Math.min(VW, VH) * (S.mode === 'swarm' ? 2.2 : 1);
+      const dx = tgt.x - this.x, dy = tgt.y - this.y;
+      ty = Math.atan2(dx, D); tp = Math.atan2(-dy, D * 1.25);
+      const d = Math.hypot(dx, dy) / this.s;
+      this.near = 1 - sstep(0.25, 0.7, d);
+    } else {
+      if (t > this.nextWander) {
+        if (rnd() < 0.25) { this.wx = 0; this.wy = 0; }
+        else { this.wx = (rnd() * 2 - 1) * 0.62; this.wy = (rnd() * 2 - 1) * 0.36; }
+        this.nextWander = t + (0.7 + rnd() * 2.4) * (1 + 1.5 * world.sleepy);
+      }
+      ty = this.wx; tp = this.wy; this.near = 0;
     }
-    S.tyaw = S.wx; S.tpitch = S.wy;
-  } else {
-    const dx = (S.mx - ECX) / EW, dy = (S.my - ECY) / EW;
-    near = Math.hypot(dx, dy);
-    S.tyaw = Math.max(-0.75, Math.min(0.75, Math.atan(dx / 1.2)));
-    S.tpitch = Math.max(-0.5, Math.min(0.5, Math.atan(dy / 1.2)));
-  }
-  // быстрый «скачок» взгляда + лёгкий тремор
-  const k = 1 - Math.exp(-dt * 16);
-  S.yaw += (S.tyaw - S.yaw) * k; S.pitch += (S.tpitch - S.pitch) * k;
-  const yawD = S.yaw + 0.004 * Math.sin(t * 31) + 0.003 * Math.sin(t * 17.3);
-  const pitD = S.pitch + 0.004 * Math.cos(t * 27.1);
-
-  // зрачок: курсор у зрачка - сужается, без курсора - расширяется, угроза - щель
-  let tp = 1 + 0.07 * Math.sin(t * 0.9);
-  if (idle) tp = 1.18;
-  else if (near < 0.3) tp = 0.68;
-  tp = tp * (1 - S.threat) + 0.5 * S.threat;
-  S.pupil += (tp - S.pupil) * (1 - Math.exp(-dt * 5));
-
-  S.threat = Math.max(0, S.threat - dt * 0.42);
-  S.spike = Math.max(0, S.spike - dt * 2.5);
-  if (S.speed > 4500) { S.spike = Math.max(S.spike, 0.35); S.speed = 0; }
-  if (t > S.nextSpike) { S.spike = 0.25 + rnd() * 0.3; S.nextSpike = t + 5 + rnd() * 7; }
-  S.glitch = Math.max(S.threat * 0.85, S.spike);
-
-  // моргание
-  if (t > S.nextBlink) {
-    S.blinkT = t;
-    S.nextBlink = rnd() < 0.2 ? t + 0.33 : t + 2.5 + rnd() * 4;
-  }
-  let base = 0.86 + S.threat * 0.16 - (idle ? 0.07 : 0);
-  const bp = (t - S.blinkT) / 0.2;
-  const close = bp >= 0 && bp < 1 ? Math.pow(Math.sin(bp * Math.PI), 0.7) : 0;
-  S.open = base * (1 - close);
-  return [yawD, pitD];
-}
-
-// ---------- освещение глаза в каждой клетке ----------
-function shade(t, yaw, pitch) {
-  const cp = Math.cos(pitch);
-  const gx = Math.sin(yaw) * cp, gy = Math.sin(pitch), gz = Math.cos(yaw) * cp;
-  const l = Math.hypot(gz, gx), e1x = gz / l, e1z = -gx / l;
-  const e2x = gy * e1z, e2y = gz * e1x - gx * e1z, e2z = -gy * e1x;
-  const R = 1.06, R2 = R * R, SCY = 0.03;
-  const thI = 0.42, cosI = Math.cos(thI), cosL = Math.cos(thI * 1.13);
-  const rp = Math.min(0.72, Math.max(0.14, 0.34 * S.pupil));
-  const hlx = R * gx - 0.075, hly = SCY + R * gy - 0.08, hlr2 = 0.03 * 0.03;
-  const open = S.open, th = S.threat;
-
-  for (let i = 0; i < cols; i++) {
-    const X = ((i + 0.5) * cellCssW - ECX) / EW; colX[i] = X;
-    const q = 1 - X * X;
-    if (q <= 0) { colTop[i] = 0; colBot[i] = 0; continue; }
-    const tr = -0.56 * Math.pow(q, 0.8) * (1 + 0.1 * X) + (pitch * 0.14 - th * 0.06) * q;
-    const br = 0.33 * Math.pow(q, 0.9) * (1 - 0.08 * X) + (pitch * 0.05 + th * 0.03) * q;
-    const cl = 0.13 * q;
-    colTop[i] = cl + (tr - cl) * open;
-    colBot[i] = cl + (br - cl) * Math.min(1, open * 1.3);
-  }
-
-  for (let j = 0; j < rows; j++) {
-    const Y = ((j + 0.5) * cellCssH - ECY) / EW;
-    let k = j * cols;
-    for (let i = 0; i < cols; i++, k++) {
-      const X = colX[i], top = colTop[i], bot = colBot[i];
-      let L = 0, r = 0, g = 0, b = 0;
-      if (Y > top && Y < bot) {
-        // ----- глазное яблоко -----
-        const py = Y - SCY, rr = X * X + py * py;
-        const z = Math.sqrt(Math.max(0.02, R2 - rr));
-        const nx = X / R, ny = py / R, nz = z / R;
-        const d = nx * gx + ny * gy + nz * gz;
-        const lam = Math.max(0, nx * LX + ny * LY + nz * LZ);
-        const dtop = Y - top, dbot = bot - Y;
-        const occ = (0.25 + 0.75 * sstep(0, 0.2, dtop)) * (0.55 + 0.45 * sstep(0, 0.07, dbot));
-        if (dtop < 0.03 || dbot < 0.018) {
-          L = 0; // влажный край века - тёмная кайма
-        } else if (d > cosI) {
-          // радужка и зрачок
-          const rI = Math.acos(Math.min(1, d)) / thI;
-          const tx = nx * e1x + nz * e1z, ty = nx * e2x + ny * e2y + nz * e2z;
-          const phi = Math.atan2(ty, tx) * INV2PI + 0.5;
-          const wob = 1 + 0.05 * (n1p(phi * 16, 16) - 0.5);
-          if (rI < rp * wob) {
-            L = 0.03; r = 120; g = 8; b = 14;
-          } else {
-            const u = (rI - rp) / (1 - rp);
-            const f = 0.5 * n1p(phi * 64 + u * 2.2, 64) + 0.3 * n1p(phi * 128 + u * 5 + 300, 128)
-                    + 0.2 * n1p(phi * 256 + u * 9 + 100, 256) + 0.08 * Math.sin(u * 22 + phi * 40);
-            const limb = sstep(0.84, 0.96, u);
-            const coll = Math.exp(-(u - 0.3) * (u - 0.3) * 120);
-            const inner = sstep(0.0, 0.08, u);
-            const v = f * 0.85 + coll * 0.3;
-            if (v > 0.52) { r = 250; g = 225; b = 225; } else { r = 235; g = 22; b = 38; }
-            L = (0.42 + 0.9 * v) * (1 - 0.97 * limb) * inner * (0.35 + 0.65 * occ) * (0.6 + 0.4 * lam) * 1.1;
-          }
-          const hx = X - hlx, hy = Y - hly;
-          if (hx * hx + hy * hy < hlr2) { L = 1; r = 255; g = 245; b = 245; }
-        } else {
-          // белок с прожилками
-          const ax = Math.abs(X);
-          const tex = fbm(X * 6 + 3, Y * 6 + 7);
-          L = (0.2 + 0.52 * lam) * occ * (0.7 + 0.45 * tex);
-          if (d > cosL) L *= 0.45 + 0.55 * sstep(cosI, cosL, d);
-          r = 190; g = 180; b = 182;
-          const vn = Math.abs(n2(X * 9 + 40, Y * 9 + 11) - 0.5) + 0.5 * Math.abs(n2(X * 17 + 5, Y * 17 + 80) - 0.5);
-          if (vn < 0.03 + 0.07 * sstep(0.3, 0.95, ax)) { r = 212; g = 24; b = 38; L = Math.max(L, 0.42 * occ + 0.1); }
-          if (X < -0.86) { r = 205; g = 60; b = 72; }
-          L *= 1 - 0.55 * sstep(0.72, 1.0, ax);
+    // мягкий предел вместо жёсткого: у края взгляд замедляется, а не упирается
+    const ly = S.mode === 'swarm' ? 0.55 : 0.78, lp = S.mode === 'swarm' ? 0.30 : 0.42;
+    ty = ly * Math.tanh(ty / ly); tp = lp * Math.tanh(tp / lp);
+    // скорость цели (рад/с), сглаженная и ограниченная: скачок курсора не превращается в рывок
+    if (this.pty !== undefined) {
+      const a = 1 - Math.exp(-dt * 14);
+      this.vy += (clamp((ty - this.pty) / dt, -3, 3) - this.vy) * a;
+      this.vp += (clamp((tp - this.ptp) / dt, -3, 3) - this.vp) * a;
+    } else { this.vy = 0; this.vp = 0; }
+    this.pty = ty; this.ptp = tp;
+    // --- саккады, микросаккады, плавное слежение
+    if (this.sacc) {
+      const k = (t - this.sacc.t0) / this.sacc.dur;
+      if (k >= 1) { this.yaw = this.sacc.y1; this.pitch = this.sacc.p1; this.sacc = null; this.lastSacc = t; }
+      else if (k > 0) { const s = minjerk(k); this.yaw = lerp(this.sacc.y0, this.sacc.y1, s); this.pitch = lerp(this.sacc.p0, this.sacc.p1, s); }
+    } else {
+      // плавное слежение идёт и пока ждём саккаду: глаз едет со скоростью цели, саккада догоняет отставание
+      const pg = world.asleep ? 0 : (world.pursuitGain ?? 0.9);
+      this.yaw += this.vy * dt * pg; this.pitch += this.vp * dt * pg;
+      const ex = ty - this.yaw, ep = tp - this.pitch, err = Math.hypot(ex, ep);
+      if (err > 0.085 && t - this.lastSacc > 0.05) {
+        if (this.pend < 0) this.pend = t + this.lat * (world.sleepy > 0.5 ? 2.5 : 1);
+        if (t >= this.pend) {
+          const under = 0.93 + rnd() * 0.05;
+          this.sacc = { t0: t, dur: 0.022 + 0.11 * err, y0: this.yaw, p0: this.pitch, y1: this.yaw + ex * under, p1: this.pitch + ep * under };
+          this.pend = -1;
+          if (err > 0.45 && rnd() < 0.3) this.blink(t);
         }
       } else {
-        // ----- кожа вокруг -----
-        const ax = Math.abs(X);
-        let dd, above;
-        if (ax < 1) { above = Y <= top; dd = above ? top - Y : Y - bot; }
-        else { above = Y < 0; dd = Math.hypot(ax - 1, Y); }
-        if (dd >= 0.035) {
-          const lash = above && dd < 0.11 && Math.sin(X * 70 + dd * 40) > 0.35;
-          const crease = above ? Math.exp(-(dd - 0.18) * (dd - 0.18) * 900) : 0;
-          if (!lash && crease < 0.5) {
-            const w = 0.5 + 0.5 * Math.sin(dd * 44 + 4 * n2(X * 2.5 + 9, Y * 2.5));
-            const tex = fbm(X * 8 + 13, Y * 8 + 29);
-            const lidSkin = above ? sstep(0.3, 0.05, dd) : sstep(0.16, 0.04, dd) * 0.7;
-            const v = tex * 0.75 + w * 0.35 + lidSkin * 0.35;
-            const thr = 0.62 + dd * 0.28;
-            if (v > thr) {
-              L = Math.min(1, (v - thr) * 3.2 + 0.22);
-              if (n2(X * 4 + 70, Y * 4 + 70) > 0.62) { r = 200; g = 24; b = 36; } else { r = 218; g = 204; b = 204; }
-            }
-          }
-        }
-      }
-      const vg = 1 - 0.5 * (X * X * 0.55 + Y * Y * 1.1);
-      lum[k] = vg > 0 ? L * vg : 0; cR[k] = r; cG[k] = g; cB[k] = b;
-    }
-  }
-}
-
-// ---------- сбои, оттенок угрозы, рассыпание ----------
-function post(t) {
-  const gl = S.glitch, th = S.threat;
-  if (t > S.nextShift) {
-    S.nextShift = t + 0.04 + rnd() * 0.08;
-    rowShift.fill(0); S.blocks = [];
-    if (gl > 0.03) {
-      const bands = 1 + Math.floor(gl * 7);
-      for (let n = 0; n < bands; n++) {
-        const j0 = Math.floor(rnd() * rows), h = 1 + Math.floor(rnd() * rows * 0.12 * gl + 1);
-        const s = Math.round((rnd() - 0.5) * cols * 0.22 * gl);
-        for (let j = j0; j < Math.min(rows, j0 + h); j++) rowShift[j] = s;
-      }
-      if (gl > 0.3) for (let n = 0; n < Math.floor(gl * 6); n++)
-        S.blocks.push([Math.floor(rnd() * cols), Math.floor(rnd() * rows), 2 + Math.floor(rnd() * 14), 1 + Math.floor(rnd() * 3)]);
-    }
-  }
-  const ca = gl > 0.04 ? Math.max(1, Math.round(gl * 5)) : 0;
-  // рассыпание: смещение столбцов вниз
-  let dis = -1;
-  if (S.dis >= 0) {
-    const tau = t - S.dis;
-    if (tau < 1.4) dis = tau / 1.4;
-    else if (tau < 1.9) dis = 1;
-    else if (tau < 3.1) dis = 1 - (tau - 1.9) / 1.2;
-    else S.dis = -1;
-  }
-  for (let j = 0; j < rows; j++) {
-    const sh = rowShift[j];
-    for (let i = 0; i < cols; i++) {
-      const k = j * cols + i;
-      let sj = j;
-      let rain = false;
-      if (dis >= 0) {
-        const p = Math.max(0, dis * 1.7 - dropDelay[i]);
-        const off = Math.floor(p * p * rows * 1.5);
-        sj = j - off;
-        if (sj < 0) { rain = off > 0 && rnd() < 0.05 + 0.1 * (1 - Math.abs(j - off * 0.6) / rows); sj = -1; }
-      }
-      const si = i - sh;
-      if (sj < 0 || si < 0 || si >= cols) {
-        if (rain) { outI[k] = rnd() < 0.7 ? G_BAR : G_EXTRA0 + 1 + Math.floor(rnd() * 7); outR[k] = 220; outG[k] = 210; outB[k] = 210; }
-        else outI[k] = 0;
-        continue;
-      }
-      const sk = sj * cols + si;
-      let L = lum[sk], r = cR[sk], g = cG[sk], b = cB[sk];
-      if (ca) {
-        const a = si - ca >= 0 ? lum[sk - ca] : 0, c = si + ca < cols ? lum[sk + ca] : 0;
-        if (a - c > 0.22) { r = 40; g = 225; b = 225; L = Math.max(L, a * 0.9); }
-        else if (c - a > 0.22) { r = 255; g = 28; b = 48; L = Math.max(L, c * 0.9); }
-      }
-      if (th > 0) { g *= 1 - 0.55 * th; b *= 1 - 0.45 * th; }
-      if (L < 0.05) { outI[k] = 0; continue; }
-      const li = L > 0.999 ? 0.999 : L;
-      outI[k] = 1 + Math.floor(li * (NR - 1));
-      const s = 0.4 + 0.6 * li;
-      outR[k] = r * s; outG[k] = g * s; outB[k] = b * s;
-    }
-  }
-  for (const [bx, by, bw, bh] of S.blocks) {
-    for (let j = by; j < Math.min(rows, by + bh); j++) for (let i = bx; i < Math.min(cols, bx + bw); i++) {
-      const k = j * cols + i;
-      outI[k] = G_EXTRA0 + Math.floor(rnd() * EXTRA.length);
-      const red = rnd() < 0.6; outR[k] = red ? 240 : 210; outG[k] = red ? 30 : 205; outB[k] = red ? 45 : 205;
-    }
-  }
-}
-
-// ---------- вывод символов в пиксели ----------
-function draw() {
-  buf.fill(0xff020103);
-  for (let j = 0; j < rows; j++) {
-    for (let i = 0; i < cols; i++) {
-      const k = j * cols + i, gi = outI[k];
-      if (!gi) continue;
-      const m = masks[gi], r = outR[k], g = outG[k], b = outB[k];
-      let p = j * ch * W + i * cw, mo = 0;
-      for (let y = 0; y < ch; y++, p += W) {
-        for (let x = 0; x < cw; x++, mo++) {
-          const a = m[mo];
-          if (a) buf[p + x] = 0xff000000 | (((b * a) >> 8) << 16) | (((g * a) >> 8) << 8) | ((r * a) >> 8);
+        this.pend = -1;
+        const k = 1 - Math.exp(-dt * 9);
+        this.yaw += ex * k; this.pitch += ep * k;
+        if (t > this.nextMicro) {
+          this.nextMicro = t + 0.4 + rnd() * 1.6;
+          const a = rnd() * 6.283, m = 0.006 + rnd() * 0.012;
+          this.sacc = { t0: t, dur: 0.025, y0: this.yaw, p0: this.pitch, y1: this.yaw + Math.cos(a) * m, p1: this.pitch + Math.sin(a) * m };
         }
       }
     }
+    // --- моргание и сон
+    if (!world.asleep && t > this.nextBlink) {
+      this.blink(t, rnd() < 0.08 ? 0.6 : 1);
+      this.nextBlink = t + (rnd() < 0.12 ? 0.32 + rnd() * 0.1 : expRand(3.6, 1.3, 9));
+    }
+    let target = world.asleep ? 0 : 1 - 0.62 * world.sleepy;
+    if (world.asleep) {
+      if (t > this.nextPeek) { this.peekT = t; this.nextPeek = t + 7 + rnd() * 12; }
+      const pk = (t - this.peekT) / 1.4;
+      if (pk > 0 && pk < 1) target = 0.3 * Math.sin(pk * Math.PI);
+    }
+    this.baseOpen = approach(this.baseOpen, target, dt, world.asleep ? 1.2 : 3.2);
+    this.open = clamp(this.baseOpen * (1 - this.closeAmt(t)), 0, 1);
+    // --- прищур, удивление
+    if (this.near > 0.5 && ptr.speed < 260 && tgt) this.linger += dt; else this.linger = Math.max(0, this.linger - dt * 4);
+    const sq = sstep(1.4, 3.0, this.linger) * 0.5 * (1 - world.rage);
+    this.squint = approach(this.squint, sq, dt, 3);
+    this.widen = approach(this.widen, clamp(0.9 * world.surprise + 0.55 * world.rage, 0, 1), dt, 8);
+    // --- зрачок: интерес -> шире, близко -> уже, ярость -> щель
+    let pt = 1.0 + 0.15 * world.interest - 0.38 * this.near + 0.3 * world.sleepy + 0.35 * world.surprise;
+    pt += 0.04 * Math.sin(t * 1.3 + this.seed * 10) + 0.025 * Math.sin(t * 2.7 + this.seed * 3);
+    const slitT = world.rage > 0.3 ? 1 : 0;
+    this.slit = approach(this.slit, slitT, dt, slitT ? 6 : 2.5);
+    if (this.slit > 0.5) pt = 0.95 + 0.3 * world.rage;
+    this.pupil = approach(this.pupil, pt, dt, pt < this.pupil ? 4 : 1.6);
+    // --- дрожь в ярости
+    if (world.rage > 0.05 && !S.safe) { this.jx = (rnd() - 0.5) * world.rage * 6; this.jy = (rnd() - 0.5) * world.rage * 4; }
+    else { this.jx = 0; this.jy = 0; }
   }
-  ctx.putImageData(img, 0, 0);
 }
 
-// ---------- панель как в терминале ----------
-let fps = 0, fpsN = 0, fpsT = 0, hudT = 0;
-function sg(v) { return (v >= 0 ? '+' : '') + v.toFixed(2); }
-function p4(v) { return String(Math.max(0, Math.round(v))).padStart(4, '0'); }
-function updHud(t, yaw, pitch) {
-  if (!S.hud) { hud.textContent = ''; return; }
-  if (t - hudT < 0.1) return; hudT = t;
-  const od = S.threat > 0.15 || S.glitch > 0.3 ? '  [OVERDRIVE]' : '';
-  const cur = S.mx === null || t - S.lastMove > 4
-    ? 'нет - глаз осматривается'
-    : `x=${p4(S.mx)} y=${p4(S.my)}`;
-  hud.innerHTML =
-    `[ГЛАЗ]   ${cols}x${rows} = ${cols * rows} символов  |  <b>${fps} FPS</b>\n` +
-    `[КУРСОР] ${cur}  |  yaw=${sg(yaw)} pitch=${sg(pitch)}  |  зрачок=${S.pupil.toFixed(2)}${od}`;
+let eyes = [];
+function layoutEyes() {
+  const old = eyes;
+  eyes = [];
+  if (S.mode === 'swarm') {
+    const R = srng(9137 + Math.round(VW) * 7 + Math.round(VH) * 13);
+    const minD = Math.min(VW, VH);
+    for (let k = 0; k < 900 && eyes.length < 16; k++) {
+      const big = eyes.length < 2;
+      const s = minD * (big ? 0.15 + R() * 0.06 : 0.05 + Math.pow(R(), 1.7) * 0.11);
+      const x = s * 1.05 + R() * Math.max(1, VW - 2.1 * s), y = s * 0.72 + R() * Math.max(1, VH - 1.44 * s);
+      if (eyes.every((e) => Math.hypot((x - e.x) * 0.82, (y - e.y) * 1.35) > (s + e.s) * 1.02)) eyes.push(new Eye(x, y, s, R() * 100, eyes.length));
+    }
+  } else {
+    const portrait = VW < VH * 0.8;
+    const s = portrait ? VW * 0.56 : Math.min(VW * 0.42, VH * 0.68);
+    eyes.push(new Eye(VW / 2, VH * 0.5, s, 7.31, 0));
+  }
+  eyes.forEach((e, i) => {
+    const o = old[i];
+    if (o) { e.yaw = o.yaw; e.pitch = o.pitch; e.baseOpen = o.baseOpen; e.open = o.open; e.pupil = o.pupil; e.nextBlink = o.nextBlink; }
+  });
 }
 
-// ---------- управление ----------
-function setPos(e) {
-  const now = performance.now() / 1000;
-  if (S.mx !== null) {
-    const dtm = Math.max(0.008, now - S.lastMove);
-    S.speed = Math.hypot(e.clientX - S.mx, e.clientY - S.my) / dtm;
+function activity(t) {
+  world.lastActive = t;
+  if (world.asleep || world.sleepy > 0.35) wake(t);
+}
+function wake(t) {
+  const was = world.asleep;
+  world.asleep = false; world.sleepy = 0;
+  if (was) {
+    world.surprise = 1; world.spike = Math.max(world.spike, S.safe ? 0.3 : 0.7);
+    eyes.forEach((e) => { e.baseOpen = Math.max(e.baseOpen, 0.2); e.blink(t + 0.3 + rnd() * 0.25); });
+    sound.wake();
   }
-  S.mx = e.clientX; S.my = e.clientY; S.lastMove = now;
-  S.touch = e.pointerType === 'touch';
 }
-function startDissolve() {
-  if (S.dis >= 0) return;
-  for (let i = 0; i < cols; i++) dropDelay[i] = rnd() * 0.6;
-  S.dis = performance.now() / 1000;
+function poke(t) {
+  activity(t);
+  world.rage = Math.min(1, world.rage + 0.42);
+  world.rageHold = t + 1.2;
+  world.spike = Math.max(world.spike, 0.9);
+  world.flash = 1;
+  world.clicks.push(t);
+  world.clicks = world.clicks.filter((c) => t - c < 2.5);
+  if (world.clicks.length >= 6) rupture(t);
+  eyes.forEach((e) => { if (rnd() < 0.4) e.blink(t + 0.04); });
+  sound.hit(world.rage);
 }
-addEventListener('pointermove', setPos);
-addEventListener('pointerdown', e => { setPos(e); S.speed = 0; S.threat = 1; });
-document.addEventListener('mouseout', e => { if (!e.relatedTarget) S.mx = null; });
-addEventListener('dblclick', startDissolve);
-addEventListener('keydown', e => {
-  const c = e.key.toLowerCase();
-  if (c === 'h' || c === 'р') S.hud = !S.hud;
-  else if (c === 'r' || c === 'к') startDissolve();
-  else if (c === 'g' || c === 'п') S.spike = 0.8;
+function rupture(t) {
+  if (world.fall >= 0) return;
+  world.fall = t; world.fallSeed = rnd() * 100; world.clicks = [];
+  sound.rupture();
+}
+function targetPoint(t) {
+  if (world.debugTarget) return world.debugTarget;
+  if (cam.active && cam.has) return { x: cam.x, y: cam.y };
+  if (ptr.x == null) return null;
+  if (!ptr.inside && t - ptr.leftAt > (ptr.type === 'mouse' ? 1.5 : 3)) return null;
+  if (t - ptr.tm > 6) return null;
+  return { x: ptr.x, y: ptr.y };
+}
+function updateWorld(dt, t) {
+  const idle = t - world.lastActive;
+  if (t - ptr.tm > 0.1) ptr.speed = approach(ptr.speed, 0, dt, 12);
+  world.interest = approach(world.interest, (t - ptr.tm < 0.6 && ptr.inside) ? 1 : 0, dt, 2);
+  if (S.sleep && idle > 14 && !world.asleep && !world.debugTarget) {
+    world.sleepy = Math.min(1, world.sleepy + dt / 14);
+    if (world.sleepy >= 1) world.asleep = true;
+  } else if (!world.asleep) world.sleepy = Math.max(0, world.sleepy - dt * 0.8);
+  if (!S.sleep && (world.asleep || world.sleepy > 0)) { world.asleep = false; world.sleepy = 0; }
+  world.surprise = Math.max(0, world.surprise - dt * 1.4);
+  if (t > world.rageHold) world.rage = Math.max(0, world.rage - dt * 0.28);
+  world.spike = Math.max(0, world.spike - dt * 2.2);
+  if (t > world.nextSpike) {
+    if (S.glitch && !world.asleep) { world.spike = Math.max(world.spike, 0.22 + rnd() * 0.3); sound.glitch(world.spike); }
+    world.nextSpike = t + 6 + rnd() * 10;
+  }
+  let g = Math.max(world.rage * 0.4, world.spike);
+  if (!S.glitch) g = 0;
+  if (S.safe) g *= 0.4;
+  world.glitch = g;
+  if (t > world.nextSeed) { world.seed = rnd() * 1000; world.nextSeed = t + 0.045 + rnd() * 0.09; }
+  world.flash = Math.max(0, world.flash - dt * 4);
+  // сердцебиение - общий ритм для свечения и звука
+  world.bpm = 58 + 95 * world.rage + 25 * world.surprise - 14 * world.sleepy;
+  const prev = world.beat;
+  world.beat += dt * world.bpm / 60;
+  if (Math.floor(world.beat) !== Math.floor(prev)) sound.beat(0.22 + 0.55 * world.rage - 0.1 * world.sleepy, 60 / world.bpm);
+  const ph = world.beat % 1;
+  world.pulse = Math.exp(-ph * 9) + (ph > 0.28 ? 0.6 * Math.exp(-(ph - 0.28) * 11) : 0);
+  // разлом: падение столбцов -> пауза -> проявление
+  if (world.fall >= 0 && t - world.fall > 1.7) { world.fall = -1; world.decodeT = t; world.rage = 0.3; world.spike = 0.5; }
+}
+
+// ---------------------------------------------------------------------
+//  Камера: лицо (MediaPipe) или движение (запасной путь)
+// ---------------------------------------------------------------------
+const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0';
+const MP_MODEL = 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite';
+const cam = { active: false, has: false, x: 0, y: 0, mode: '', video: null, stream: null, det: null, lastT: -1, seen: -9, prev: null, ctx: null, busy: false };
+async function camStart() {
+  if (cam.busy) return;
+  if (cam.active) { camStop(); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('Камера недоступна: нужен https и современный браузер'); return; }
+  cam.busy = true; updateUI();
+  try {
+    cam.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+    cam.video = document.createElement('video');
+    cam.video.muted = true; cam.video.playsInline = true; cam.video.srcObject = cam.stream;
+    await cam.video.play();
+    cam.active = true; cam.mode = 'движение'; cam.x = VW / 2; cam.y = VH / 2;
+    toast('Камера включена. Загружаю распознавание лица…');
+    updateUI();
+    try {
+      const mp = await import(MP + '/vision_bundle.mjs');
+      const fs = await mp.FilesetResolver.forVisionTasks(MP + '/wasm');
+      const opts = (delegate) => ({ baseOptions: { modelAssetPath: MP_MODEL, delegate }, runningMode: 'VIDEO', minDetectionConfidence: 0.5 });
+      try { cam.det = await mp.FaceDetector.createFromOptions(fs, opts('GPU')); }
+      catch (e) { cam.det = await mp.FaceDetector.createFromOptions(fs, opts('CPU')); }
+      if (cam.active) { cam.mode = 'лицо'; toast('Глаз следит за твоим лицом'); }
+    } catch (e) {
+      console.warn('MediaPipe:', e);
+      if (cam.active) toast('Распознавание лица не загрузилось - слежу за движением в кадре');
+    }
+  } catch (e) {
+    console.warn('camera:', e);
+    toast('Нет доступа к камере');
+    camStop(true);
+  }
+  cam.busy = false; updateUI();
+}
+function camStop(silent) {
+  if (cam.stream) cam.stream.getTracks().forEach((tr) => tr.stop());
+  if (cam.det && cam.det.close) { try { cam.det.close(); } catch (e) { /* пусто */ } }
+  Object.assign(cam, { active: false, has: false, stream: null, video: null, det: null, prev: null, mode: '' });
+  if (!silent) toast('Камера выключена');
+  updateUI();
+}
+function camTarget(t, nx, ny) {
+  const gx = VW / 2 + (nx - 0.5) * VW * 1.8, gy = VH / 2 + (ny - 0.5) * VH * 1.6;
+  cam.x = lerp(cam.x, gx, 0.35); cam.y = lerp(cam.y, gy, 0.35);
+  cam.has = true; cam.seen = t; activity(t);
+}
+function camUpdate(t) {
+  if (!cam.active || !cam.video || cam.video.readyState < 2) return;
+  if (t - cam.lastT < 1 / 24) return;
+  cam.lastT = t;
+  if (cam.det) {
+    let r = null;
+    try { r = cam.det.detectForVideo(cam.video, performance.now()); } catch (e) { r = null; }
+    const ds = (r && r.detections) || [];
+    if (ds.length) {
+      const d = ds.reduce((p, q) => (p.boundingBox.width > q.boundingBox.width ? p : q));
+      const bb = d.boundingBox, vw = cam.video.videoWidth || 640, vh = cam.video.videoHeight || 480;
+      camTarget(t, 1 - (bb.originX + bb.width / 2) / vw, (bb.originY + bb.height * 0.42) / vh);
+    } else if (t - cam.seen > 1.5) cam.has = false;
+    return;
+  }
+  const w = 48, h = 36;
+  if (!cam.ctx) { const c = document.createElement('canvas'); c.width = w; c.height = h; cam.ctx = c.getContext('2d', { willReadFrequently: true }); }
+  cam.ctx.drawImage(cam.video, 0, 0, w, h);
+  const d = cam.ctx.getImageData(0, 0, w, h).data;
+  const cur = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) cur[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
+  if (cam.prev) {
+    let sx = 0, sy = 0, sw = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, df = Math.abs(cur[i] - cam.prev[i]);
+      if (df > 18) { sw += df; sx += x * df; sy += y * df; }
+    }
+    if (sw > 2500) camTarget(t, 1 - sx / sw / w, sy / sw / h);
+    else if (t - cam.seen > 3) cam.has = false;
+  }
+  cam.prev = cur;
+}
+
+// ---------------------------------------------------------------------
+//  Звук: гул, сердце, рык ярости, сбои (Web Audio, всё синтезировано)
+// ---------------------------------------------------------------------
+const sound = {
+  ctx: null, on: false,
+  init() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return false;
+    const c = this.ctx = new AC();
+    this.master = c.createGain(); this.master.gain.value = 0;
+    const comp = c.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 6;
+    this.master.connect(comp); comp.connect(c.destination);
+    this.recDest = c.createMediaStreamDestination(); comp.connect(this.recDest);
+    const len = c.sampleRate * 2;
+    this.noise = c.createBuffer(1, len, c.sampleRate);
+    const nd = this.noise.getChannelData(0); for (let i = 0; i < len; i++) nd[i] = Math.random() * 2 - 1;
+    this.verb = c.createConvolver(); this.verb.buffer = this.impulse(2.8);
+    const vg = c.createGain(); vg.gain.value = 0.35; this.verb.connect(vg); vg.connect(this.master);
+    this.droneF = c.createBiquadFilter(); this.droneF.type = 'lowpass'; this.droneF.frequency.value = 220; this.droneF.Q.value = 3;
+    this.droneG = c.createGain(); this.droneG.gain.value = 0.15;
+    for (const [f, type, g] of [[55, 'sawtooth', 0.32], [55.4, 'sawtooth', 0.32], [27.5, 'sine', 0.8], [82.6, 'triangle', 0.1]]) {
+      const o = c.createOscillator(); o.type = type; o.frequency.value = f;
+      const og = c.createGain(); og.gain.value = g; o.connect(og); og.connect(this.droneF); o.start();
+    }
+    const lfo = c.createOscillator(); lfo.frequency.value = 0.07;
+    const lg = c.createGain(); lg.gain.value = 70; lfo.connect(lg); lg.connect(this.droneF.frequency); lfo.start();
+    this.droneF.connect(this.droneG); this.droneG.connect(this.master); this.droneG.connect(this.verb);
+    const ns = c.createBufferSource(); ns.buffer = this.noise; ns.loop = true;
+    this.roarF = c.createBiquadFilter(); this.roarF.type = 'bandpass'; this.roarF.frequency.value = 170; this.roarF.Q.value = 0.9;
+    const sh = c.createWaveShaper(); sh.curve = this.curve(40);
+    this.roarG = c.createGain(); this.roarG.gain.value = 0;
+    ns.connect(this.roarF); this.roarF.connect(sh); sh.connect(this.roarG); this.roarG.connect(this.master); this.roarG.connect(this.verb);
+    ns.start();
+    return true;
+  },
+  impulse(sec) {
+    const c = this.ctx, n = Math.floor(c.sampleRate * sec), b = c.createBuffer(2, n, c.sampleRate);
+    for (let chn = 0; chn < 2; chn++) { const d = b.getChannelData(chn); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3.2); }
+    return b;
+  },
+  curve(k) { const n = 1024, a = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; a[i] = (1 + k) * x / (1 + k * Math.abs(x)); } return a; },
+  async set(on) {
+    if (on && !this.ctx && !this.init()) { toast('Звук не поддерживается'); return; }
+    if (!this.ctx) return;
+    if (on) { try { await this.ctx.resume(); } catch (e) { /* пусто */ } }
+    this.on = on;
+    const now = this.ctx.currentTime, g = this.master.gain;
+    g.cancelScheduledValues(now); g.setTargetAtTime(on ? 0.75 : 0, now, 0.25);
+  },
+  update(w) {
+    if (!this.on) return;
+    const now = this.ctx.currentTime;
+    this.droneF.frequency.setTargetAtTime(Math.max(60, 190 + 700 * w.rage - 90 * w.sleepy), now, 0.2);
+    this.droneG.gain.setTargetAtTime(0.15 + 0.1 * w.rage - 0.06 * w.sleepy, now, 0.4);
+    this.roarG.gain.setTargetAtTime(Math.pow(w.rage, 1.6) * 0.32, now, 0.12);
+  },
+  env(node, t0, peak, att, dec) {
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(Math.max(peak, 0.0002), t0 + att);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + att + dec);
+    node.connect(g); return g;
+  },
+  thump(t0, vol) {
+    const c = this.ctx, o = c.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(78, t0); o.frequency.exponentialRampToValueAtTime(34, t0 + 0.14);
+    this.env(o, t0, vol, 0.012, 0.22).connect(this.master);
+    o.start(t0); o.stop(t0 + 0.3);
+  },
+  beat(vol, period) {
+    if (!this.on) return;
+    const t0 = this.ctx.currentTime + 0.01;
+    this.thump(t0, vol); this.thump(t0 + Math.min(0.3, period * 0.3), vol * 0.6);
+  },
+  burst(t0, dur, vol, type, f0, f1, q) {
+    const c = this.ctx, n = c.createBufferSource(); n.buffer = this.noise;
+    const f = c.createBiquadFilter(); f.type = type; f.Q.value = q || 1;
+    f.frequency.setValueAtTime(f0, t0); f.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+    n.connect(f); const g = this.env(f, t0, vol, 0.01, dur); g.connect(this.master); g.connect(this.verb);
+    n.start(t0, Math.random()); n.stop(t0 + dur + 0.05);
+  },
+  glitch(a) {
+    if (!this.on) return;
+    const c = this.ctx, t0 = c.currentTime, dur = 0.06 + a * 0.18;
+    const o = c.createOscillator(); o.type = 'square';
+    for (let k = 0; k < 7; k++) o.frequency.setValueAtTime(110 + Math.random() * 1900, t0 + k * dur / 7);
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1300; f.Q.value = 2;
+    o.connect(f); this.env(f, t0, 0.04 + 0.07 * a, 0.004, dur).connect(this.master);
+    o.start(t0); o.stop(t0 + dur + 0.05);
+    this.burst(t0, dur * 0.8, 0.03 + 0.05 * a, 'highpass', 2500, 4000, 0.7);
+  },
+  hit(r) {
+    if (!this.on) return;
+    const t0 = this.ctx.currentTime;
+    this.thump(t0, 0.55 + 0.3 * r);
+    this.glitch(0.5 + 0.5 * r);
+  },
+  wake() { if (!this.on) return; this.burst(this.ctx.currentTime, 0.35, 0.12, 'bandpass', 350, 2800, 2); this.glitch(0.6); },
+  swoosh() { if (!this.on) return; this.burst(this.ctx.currentTime, 0.22, 0.05, 'bandpass', 500, 2400, 3); },
+  rupture() {
+    if (!this.on) return;
+    const c = this.ctx, t0 = c.currentTime;
+    const o = c.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(95, t0); o.frequency.exponentialRampToValueAtTime(24, t0 + 1.4);
+    this.env(o, t0, 0.9, 0.02, 1.5).connect(this.master); o.start(t0); o.stop(t0 + 1.6);
+    this.burst(t0, 1.4, 0.22, 'lowpass', 6000, 120, 0.7);
+    for (let k = 0; k < 5; k++) setTimeout(() => this.glitch(0.9), k * 140);
+  },
+};
+
+// ---------------------------------------------------------------------
+//  Запись видео, снимок, ASCII-текст
+// ---------------------------------------------------------------------
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
+}
+const rec = { mr: null, chunks: [], t0: 0 };
+function recToggle() {
+  if (rec.mr) { rec.mr.stop(); return; }
+  if (!window.MediaRecorder || !cv.captureStream) { toast('Запись видео не поддерживается этим браузером'); return; }
+  const stream = cv.captureStream(60);
+  if (sound.on && sound.recDest) sound.recDest.stream.getAudioTracks().forEach((tr) => stream.addTrack(tr));
+  const types = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+  const mime = types.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+  let mr;
+  try { mr = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 16e6 } : undefined); }
+  catch (e) { toast('Не удалось начать запись'); return; }
+  rec.chunks = [];
+  mr.ondataavailable = (e) => { if (e.data && e.data.size) rec.chunks.push(e.data); };
+  mr.onstop = () => {
+    const type = mr.mimeType || mime || 'video/webm';
+    download(new Blob(rec.chunks, { type }), `glaz-${stamp()}.${type.includes('mp4') ? 'mp4' : 'webm'}`);
+    stream.getVideoTracks().forEach((tr) => tr.stop());
+    rec.mr = null; updateUI(); toast('Видео сохранено');
+  };
+  mr.start(500); rec.mr = mr; rec.t0 = performance.now();
+  updateUI(); toast('Запись пошла. Остановить - V или кнопка в настройках');
+}
+let wantShot = false;
+function glyphIndexJS(lum, str, angN) {
+  if (atlas.hasDir && str > 0.36 && lum > 0.09) {
+    const ang = angN * Math.PI, aD = Math.atan2(ch, cw);
+    const ds = [Math.min(ang, Math.PI - ang), Math.abs(ang - aD), Math.abs(ang - Math.PI / 2), Math.abs(ang - (Math.PI - aD))];
+    let m = 0; for (let k = 1; k < 4; k++) if (ds[k] < ds[m]) m = k;
+    return atlas.dirIdx[m];
+  }
+  return atlas.lut[Math.round(clamp(lum, 0, 1) * 255)];
+}
+// маска подклеток -> знак: четверти блоков или точки Брайля (в Брайле пустая клетка - U+2800, чтобы не съезжали столбцы)
+const QUAD = ' ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█';
+function subChar(m) {
+  if (atlas.sub === 1) return QUAD[m & 15];
+  let u = 0;
+  for (let k = 0; k < 8; k++) if (m & (1 << k)) { const r = k >> 1, c = k & 1; u |= r < 3 ? (c ? 8 : 1) << r : (c ? 0x80 : 0x40); }
+  return String.fromCharCode(0x2800 + u);
+}
+function asciiText() {
+  const n = cols * rows, a = new Uint8Array(n * 4), b = new Uint8Array(n * 4);
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fboS);
+  gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.readPixels(0, 0, cols, rows, gl.RGBA, gl.UNSIGNED_BYTE, a);
+  gl.readBuffer(gl.COLOR_ATTACHMENT1); gl.readPixels(0, 0, cols, rows, gl.RGBA, gl.UNSIGNED_BYTE, b);
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+  const visRows = Math.min(rows, Math.ceil(H / ch)), lines = [];
+  for (let r = visRows - 1; r >= 0; r--) {
+    let line = '';
+    for (let c = 0; c < cols; c++) {
+      const i = (r * cols + c) * 4;
+      line += atlas.sub ? subChar(b[i]) : atlas.chars[glyphIndexJS(a[i] / 255, b[i] / 255, b[i + 1] / 255)];
+    }
+    lines.push(line.replace(/[\s⠀]+$/, ''));
+  }
+  while (lines.length && !lines[0]) lines.shift();
+  while (lines.length && !lines[lines.length - 1]) lines.pop();
+  return lines.join('\n');
+}
+async function copyAscii() {
+  const txt = asciiText();
+  try { await navigator.clipboard.writeText(txt); toast(`Скопировано: ${txt.split('\n').length} строк ASCII`); }
+  catch (e) { download(new Blob([txt], { type: 'text/plain;charset=utf-8' }), `glaz-${stamp()}.txt`); toast('Буфер обмена недоступен - сохранил .txt'); }
+}
+
+// ---------------------------------------------------------------------
+//  Отрисовка кадра
+// ---------------------------------------------------------------------
+const EA = new Float32Array(64), EB = new Float32Array(64), EC = new Float32Array(64), ED = new Float32Array(64);
+let palC = null;
+function applyPalette() {
+  const p = PAL[S.palette];
+  palC = { bg: hex(p.bg), a: hex(p.a), b: hex(p.b), deep: hex(p.deep), x: hex(p.x) };
+  const r = document.documentElement.style;
+  const bb = palC.b.map((v) => Math.round(v * 255));
+  r.setProperty('--bg', p.bg); r.setProperty('--a', p.a); r.setProperty('--b', p.b);
+  r.setProperty('--line', `rgba(${bb[0]},${bb[1]},${bb[2]},.45)`);
+  document.querySelector('meta[name=theme-color]').setAttribute('content', p.bg);
+}
+function render(t) {
+  const nE = Math.min(eyes.length, 16);
+  const sx = W / VW, sy = H / VH;
+  for (let i = 0; i < nE; i++) {
+    const e = eyes[i], j = i * 4;
+    const breath = 1 + (world.asleep ? 0.012 : 0.004) * Math.sin(t * (world.asleep ? 1.1 : 1.7) + e.seed);
+    EA[j] = (e.x + e.jx) * sx; EA[j + 1] = H - (e.y + e.jy) * sy; EA[j + 2] = e.s * breath * sx; EA[j + 3] = e.seed;
+    EB[j] = e.yaw; EB[j + 1] = e.pitch; EB[j + 2] = e.open; EB[j + 3] = e.pupil;
+    EC[j] = e.slit; EC[j + 1] = world.rage; EC[j + 2] = e.squint; EC[j + 3] = e.widen;
+    ED[j] = world.pulse; ED[j + 1] = world.sleepy; ED[j + 2] = world.rage * 0.5; ED[j + 3] = clamp(e.s * sx / (cw * 70), 0.3, 1);
+  }
+  gl.bindVertexArray(vao);
+  // 1) сцена
+  let u = P.scene.u;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fboS); gl.viewport(0, 0, cols, rows);
+  gl.useProgram(P.scene.p);
+  gl.uniform2f(u.uCell, cw, ch); gl.uniform1f(u.uTime, t);
+  gl.uniform1i(u.uN, nE); gl.uniform1i(u.uSS, QL[perf.level].ss); gl.uniform1i(u.uSub, atlas.sub);
+  gl.uniform1f(u.uSkinR, S.mode === 'swarm' ? 0.95 : 1.25);
+  gl.uniform4fv(u.uEA, EA); gl.uniform4fv(u.uEB, EB); gl.uniform4fv(u.uEC, EC); gl.uniform4fv(u.uED, ED);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  // 2) свечение
+  const glowOn = S.glow > 0.001;
+  if (glowOn) {
+    u = P.blur.u;
+    gl.useProgram(P.blur.p);
+    gl.uniform1i(u.uSrc, 0); gl.uniform3fv(u.uInkA, palC.a); gl.uniform3fv(u.uInkB, palC.b);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texS0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboG1);
+    gl.uniform1i(u.uFromScene, 1); gl.uniform2f(u.uDir, 2, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindTexture(gl.TEXTURE_2D, texG1);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboG2);
+    gl.uniform1i(u.uFromScene, 0); gl.uniform2f(u.uDir, 0, 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  // 3) символы
+  u = P.comp.u;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H);
+  gl.useProgram(P.comp.p);
+  const binds = [[texS0, 'uS0'], [texS1, 'uS1'], [texG2, 'uGlowT'], [texAtlas, 'uAtlas'], [texLut, 'uLut']];
+  binds.forEach(([tx, name], k) => { gl.activeTexture(gl.TEXTURE0 + k); gl.bindTexture(gl.TEXTURE_2D, tx); gl.uniform1i(u[name], k); });
+  gl.uniform2f(u.uCell, cw, ch); gl.uniform2f(u.uGrid, cols, rows); gl.uniform2f(u.uScreen, W, H);
+  gl.uniform4i(u.uDirG, ...(atlas.hasDir ? atlas.dirIdx : [-1, -1, -1, -1]));
+  gl.uniform1i(u.uNRand, atlas.nRand); gl.uniform1i(u.uRainG, atlas.rainIdx); gl.uniform1i(u.uStroke, atlas.hasDir ? 1 : 0);
+  gl.uniform1i(u.uSub, atlas.sub);
+  gl.uniform3fv(u.uBg, palC.bg); gl.uniform3fv(u.uInkA, palC.a); gl.uniform3fv(u.uInkB, palC.b);
+  gl.uniform3fv(u.uDeep, palC.deep); gl.uniform3fv(u.uAbX, palC.x);
+  gl.uniform1f(u.uTime, t); gl.uniform1f(u.uGlitch, world.glitch); gl.uniform1f(u.uSeed, world.seed);
+  gl.uniform1f(u.uGlowAmt, glowOn ? S.glow * 1.6 : 0); gl.uniform1f(u.uCRT, S.crt ? 1 : 0); gl.uniform1f(u.uSafe, S.safe ? 1 : 0);
+  gl.uniform1f(u.uDecodeT, world.decodeT);
+  gl.uniform1f(u.uFall, world.fall >= 0 ? Math.min(1.3, (t - world.fall) / 1.2) : 0);
+  gl.uniform1f(u.uFallSeed, world.fallSeed);
+  gl.uniform1f(u.uFlash, S.safe ? 0 : world.flash);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// ---------------------------------------------------------------------
+//  Интерфейс
+// ---------------------------------------------------------------------
+const hudEl = $('#hud'), hintEl = $('#hint'), panel = $('#panel'), menuBtn = $('#menu'), toastEl = $('#toast'), recEl = $('#rec');
+let toastTimer = 0;
+function toast(msg) {
+  toastEl.textContent = msg; toastEl.style.opacity = '1';
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.style.opacity = '0'; }, 2600);
+}
+const chips = (key, items) => `<div class="row" role="group">${items.map(([v, label, pre]) =>
+  `<button class="chip" data-k="${key}" data-v="${v}">${pre || ''}${label}</button>`).join('')}</div>`;
+panel.innerHTML = `
+  <h2><span>glaz :: настройки</span><button class="x" id="pclose" aria-label="Закрыть">×</button></h2>
+  <section><h3>Режим</h3>${chips('mode', [['one', 'Один глаз'], ['swarm', 'Рой']])}</section>
+  <section><h3>Цвет</h3>${chips('palette', Object.entries(PAL).map(([k, p]) =>
+    [k, p.name, `<i class="dot" style="background:linear-gradient(90deg,${p.a} 50%,${p.b} 50%)"></i>`]))}</section>
+  <section><h3>Символы</h3>${chips('glyphs', Object.entries(GLYPHSETS).map(([k, g]) => [k, g.name]))}</section>
+  <section><h3><span>Размер символа</span><output id="vDen"></output></h3>
+    <input type="range" id="den" min="4" max="14" step="0.5" aria-label="Размер символа"></section>
+  <section><h3><span>Свечение</span><output id="vGlow"></output></h3>
+    <input type="range" id="glw" min="0" max="1" step="0.05" aria-label="Свечение"></section>
+  <section><h3>Эффекты</h3><div class="row">
+    <button class="chip" data-t="glitch">Сбои</button><button class="chip" data-t="safe">Без вспышек</button>
+    <button class="chip" data-t="crt">ЭЛТ-полосы</button><button class="chip" data-t="sleep">Засыпает</button>
+    <button class="chip" data-t="hud">Панель снизу</button></div></section>
+  <section><h3>Звук и камера</h3><div class="row">
+    <button class="chip" id="bSound"></button><button class="chip" id="bCam"></button></div>
+    <p class="note">Видео с камеры обрабатывается только в браузере и никуда не отправляется.</p></section>
+  <section><h3>Сохранить</h3><div class="row">
+    <button class="chip" id="bShot">Снимок PNG</button><button class="chip" id="bRec"></button>
+    <button class="chip" id="bTxt">Копировать ASCII</button></div></section>
+  <section class="keys">
+    <kbd>клик</kbd> ярость · <kbd>2×клик</kbd> <kbd>R</kbd> разлом · <kbd>S</kbd> рой ·
+    <kbd>P</kbd> цвет · <kbd>T</kbd> символы · <kbd>[</kbd><kbd>]</kbd> размер · <kbd>G</kbd> сбой ·
+    <kbd>M</kbd> звук · <kbd>C</kbd> камера · <kbd>V</kbd> запись · <kbd>X</kbd> снимок ·
+    <kbd>A</kbd> ASCII · <kbd>H</kbd> панель · <kbd>F</kbd> экран · <kbd>\`</kbd> меню
+  </section>`;
+const den = $('#den'), glw = $('#glw');
+function updateUI() {
+  panel.querySelectorAll('[data-k]').forEach((b) => b.setAttribute('aria-pressed', String(S[b.dataset.k] === b.dataset.v)));
+  panel.querySelectorAll('[data-t]').forEach((b) => b.setAttribute('aria-pressed', String(!!S[b.dataset.t])));
+  den.value = S.density; glw.value = S.glow;
+  $('#vDen').textContent = S.density.toFixed(1) + ' px';
+  $('#vGlow').textContent = Math.round(S.glow * 100) + '%';
+  const bs = $('#bSound'); bs.textContent = sound.on ? 'Звук: вкл' : 'Звук: выкл'; bs.setAttribute('aria-pressed', String(sound.on));
+  const bc = $('#bCam');
+  bc.textContent = cam.busy ? 'Камера: включаю…' : cam.active ? `Камера: ${cam.mode}` : 'Следить за лицом';
+  bc.setAttribute('aria-pressed', String(cam.active));
+  const br = $('#bRec'); br.textContent = rec.mr ? 'Остановить запись' : 'Запись видео'; br.setAttribute('aria-pressed', String(!!rec.mr));
+  recEl.classList.toggle('on', !!rec.mr);
+  hudEl.style.display = S.hud ? '' : 'none';
+}
+function setOpt(k, v) {
+  S[k] = v; save();
+  if (k === 'mode') { layoutEyes(); toast(v === 'swarm' ? 'Рой: все смотрят на тебя' : 'Один глаз'); }
+  if (k === 'palette') applyPalette();
+  if (k === 'glyphs') { atlasKey = ''; buildAtlas(); }
+  updateUI();
+}
+function cycle(k, obj) { const ks = Object.keys(obj); setOpt(k, ks[(ks.indexOf(S[k]) + 1) % ks.length]); toast(obj[S[k]].name); }
+function togglePanel(force) {
+  const open = force !== undefined ? force : panel.hidden;
+  panel.hidden = !open; menuBtn.setAttribute('aria-expanded', String(open));
+  if (open) { updateUI(); const f = panel.querySelector('[aria-pressed="true"]'); if (f) f.focus({ preventScroll: true }); }
+}
+function toggleSound() { sound.set(!sound.on).then(() => { S.sound = sound.on; save(); updateUI(); toast(sound.on ? 'Звук включён' : 'Звук выключен'); }); }
+menuBtn.addEventListener('click', () => togglePanel());
+panel.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'pclose') return togglePanel(false);
+  if (b.dataset.k) return setOpt(b.dataset.k, b.dataset.v);
+  if (b.dataset.t) { setOpt(b.dataset.t, !S[b.dataset.t]); return; }
+  if (b.id === 'bSound') toggleSound();
+  if (b.id === 'bCam') camStart();
+  if (b.id === 'bShot') wantShot = true;
+  if (b.id === 'bRec') recToggle();
+  if (b.id === 'bTxt') copyAscii();
+});
+den.addEventListener('input', () => { S.density = +den.value; save(); needResize = true; updateUI(); });
+glw.addEventListener('input', () => { S.glow = +glw.value; save(); updateUI(); });
+
+// --- указатель
+const now = () => performance.now() / 1000;
+function onMove(e) {
+  const t = now(), dtm = Math.max(0.004, t - ptr.tm);
+  if (ptr.x != null && t - ptr.tm < 0.25) {
+    const sp = Math.hypot(e.clientX - ptr.x, e.clientY - ptr.y) / dtm;
+    ptr.speed = ptr.speed * 0.7 + sp * 0.3;
+  } else ptr.speed = 0;
+  ptr.x = e.clientX; ptr.y = e.clientY; ptr.tm = t; ptr.inside = true; ptr.type = e.pointerType || 'mouse';
+  activity(t);
+  if (ptr.speed > 6500 && t - ptr.swipeT > 1.2) {
+    ptr.swipeT = t;
+    world.spike = Math.max(world.spike, 0.45); world.surprise = Math.max(world.surprise, 0.55);
+    sound.swoosh();
+  }
+}
+addEventListener('pointermove', onMove, { passive: true });
+cv.addEventListener('pointerdown', (e) => {
+  onMove(e); ptr.speed = 0;
+  const t = now();
+  if (e.pointerType !== 'mouse') {
+    if (t - ptr.downT < 0.32 && Math.hypot(e.clientX - ptr.downX, e.clientY - ptr.downY) < 40) { rupture(t); ptr.downT = -99; return; }
+    ptr.downT = t; ptr.downX = e.clientX; ptr.downY = e.clientY;
+  }
+  if (!panel.hidden && coarse) togglePanel(false);
+  poke(t);
+  if (S.sound && !sound.on) toggleSound();
+});
+cv.addEventListener('dblclick', () => rupture(now()));
+const ptrGone = () => { if (ptr.inside) { ptr.inside = false; ptr.leftAt = now(); } };
+document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) ptrGone(); });
+addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') ptrGone(); });
+addEventListener('pointercancel', ptrGone);
+addEventListener('blur', ptrGone);
+addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = now();
+  activity(t);
+  switch (e.code) {
+    case 'Backquote': togglePanel(); break;
+    case 'Escape': togglePanel(false); break;
+    case 'KeyH': setOpt('hud', !S.hud); break;
+    case 'KeyS': setOpt('mode', S.mode === 'swarm' ? 'one' : 'swarm'); break;
+    case 'KeyP': cycle('palette', PAL); break;
+    case 'KeyT': cycle('glyphs', GLYPHSETS); break;
+    case 'KeyG': world.spike = 0.9; sound.glitch(0.9); break;
+    case 'KeyR': rupture(t); break;
+    case 'KeyM': toggleSound(); break;
+    case 'KeyC': camStart(); break;
+    case 'KeyV': recToggle(); break;
+    case 'KeyX': wantShot = true; break;
+    case 'KeyA': copyAscii(); break;
+    case 'KeyF':
+      if (document.fullscreenElement) document.exitFullscreen();
+      else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+      break;
+    case 'BracketLeft': setOpt('density', clamp(S.density - 0.5, 4, 14)); needResize = true; break;
+    case 'BracketRight': setOpt('density', clamp(S.density + 0.5, 4, 14)); needResize = true; break;
+    default:
+      if (/^Digit[1-7]$/.test(e.code)) setOpt('palette', Object.keys(PAL)[+e.code.slice(5) - 1]);
+      else return;
+  }
+  e.preventDefault();
 });
 
-const coarse = matchMedia('(pointer: coarse)').matches;
-hint.textContent = coarse
-  ? 'Веди пальцем - глаз следит. Касание - ярость, двойное касание - рассыпать.'
-  : 'Веди мышью - глаз следит за курсором. Клик - ярость, двойной клик - рассыпать, H - панель.';
-setTimeout(() => { hint.style.opacity = '0'; }, 6000);
-
-// ---------- цикл ----------
-resize();
-let last = performance.now();
-function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  const t = now / 1000;
-  const [yaw, pitch] = update(dt, t);
-  shade(t, yaw, pitch);
-  post(t);
-  draw();
-  fpsN++; if (t - fpsT >= 1) { fps = fpsN; fpsN = 0; fpsT = t; }
-  updHud(t, yaw, pitch);
-  requestAnimationFrame(frame);
+// --- нижняя панель как в терминале
+let hudT = 0, fps = 0, fpsN = 0, fpsT = 0;
+const bootT = now();
+function hudTick(t) {
+  fpsN++;
+  if (t - fpsT >= 1) { fps = fpsN; fpsN = 0; fpsT = t; }
+  if (t - hudT < 0.12) return;
+  hudT = t;
+  if (rec.mr) recEl.textContent = '● REC ' + new Date(performance.now() - rec.t0).toISOString().slice(14, 19);
+  if (!S.hud) return;
+  const e = eyes[0];
+  const tg = targetPoint(t);
+  const state = world.asleep ? '[СОН]' : world.rage > 0.15 ? `[OVERDRIVE ${Math.round(world.rage * 100)}%]` :
+    e && e.squint > 0.3 ? '[ПОДОЗРЕНИЕ]' : world.sleepy > 0.2 ? '[ДРЕМОТА]' : '';
+  const src = cam.active && cam.has ? `камера(${cam.mode})` : tg ? 'курсор' : 'нет';
+  const lines = [
+    `glaz@ascii:~$ ./eye --render --palette ${S.palette} --glyphs ${S.glyphs}`,
+    `[ENGINE] ${PAL[S.palette].name} :: 3D-сфера, роговица с преломлением, ${eyes.length > 1 ? eyes.length + ' глаз, ' : ''}${(cols * rows).toLocaleString('ru-RU')} символов`,
+    `[SHADER] WebGL2 · сглаживание ×${QL[perf.level].ss} · ${fps} FPS · свечение ${Math.round(S.glow * 100)}%`,
+    `[TRACK]  ${src}${tg ? ` x=${pad4(tg.x)} y=${pad4(tg.y)}` : ''} | yaw=${sg(e ? e.yaw : 0)} pitch=${sg(e ? e.pitch : 0)} | зрачок=${(e ? e.pupil : 1).toFixed(2)} ${state}`,
+  ];
+  let txt = lines.join('\n');
+  const age = t - bootT;
+  if (age < 1.4) txt = txt.slice(0, Math.floor(age / 1.4 * txt.length)) + '█';
+  hudEl.textContent = txt;
 }
+
+// ---------------------------------------------------------------------
+//  Запуск и главный цикл
+// ---------------------------------------------------------------------
+let running = true, lastT = now(), errors = 0;
+function frame(ms) {
+  if (!running) return;
+  requestAnimationFrame(frame);
+  const t = ms / 1000;
+  let dt = t - lastT; lastT = t;
+  if (dt > 0.25 || dt <= 0) dt = 1 / 60;
+  try {
+    perfTick(dt, t);
+    if (needResize) doResize();
+    updateWorld(dt, t);
+    camUpdate(t);
+    const tg = targetPoint(t);
+    for (const e of eyes) e.update(dt, t, tg);
+    sound.update(world);
+    render(t);
+    if (wantShot) {
+      wantShot = false;
+      cv.toBlob((b) => { if (b) { download(b, `glaz-${stamp()}.png`); toast('Снимок сохранён'); } }, 'image/png');
+    }
+    hudTick(t);
+  } catch (err) {
+    console.error(err);
+    if (++errors > 5) { running = false; location.replace('lite.html'); }
+  }
+}
+cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); running = false; });
+cv.addEventListener('webglcontextrestored', () => {
+  try { initGL(); needResize = true; running = true; lastT = now(); requestAnimationFrame(frame); } catch (err) { location.replace('lite.html'); }
+});
+document.addEventListener('visibilitychange', () => { perf.ema = 0; perf.since = 0; lastT = now(); });
+
+try {
+  initGL();
+  applyPalette();
+  doResize();
+} catch (err) {
+  console.error(err);
+  location.replace('lite.html');
+  return;
+}
+world.decodeT = now() + 0.2;
+world.lastActive = now();
+updateUI();
+hintEl.textContent = coarse
+  ? 'Веди пальцем - глаз следит. Касание - ярость, двойное касание - разлом. ⚙ - настройки.'
+  : 'Веди мышью - глаз следит. Клик - ярость, двойной клик - разлом. ⚙ или ` - настройки.';
+setTimeout(() => { hintEl.style.opacity = '0'; }, 7000);
+window.__glaz = { S, world, eyes: () => eyes, atlas: () => atlas, glyphsets: GLYPHSETS,
+  rebuildAtlas: () => { atlasKey = ''; buildAtlas(); }, poke, rupture, wake, perf, cam, sound, asciiText, setOpt,
+  // отладка: материалы сцены в столбце под экранной координатой x (сверху вниз)
+  probeCol: (xCss) => {
+    const c = clamp(Math.floor(xCss * dpr / cw), 0, cols - 1), px = new Uint8Array(rows * 4);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fboS); gl.readBuffer(gl.COLOR_ATTACHMENT0);
+    gl.readPixels(c, 0, 1, rows, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    const out = [];
+    for (let r = rows - 1; r >= 0; r--) out.push({ y: Math.round((rows - 0.5 - r) * ch / dpr), lum: px[r * 4], mat: px[r * 4 + 3] });
+    return out;
+  } };
 requestAnimationFrame(frame);
+})();
 </script>
 </body>
 </html>
