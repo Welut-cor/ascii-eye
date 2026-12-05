@@ -139,13 +139,19 @@ const FONT = "Consolas,'DejaVu Sans Mono',Menlo,'Liberation Mono','Courier New',
 // ---------------------------------------------------------------------
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const DEF = { kind: 'eye', mode: 'one', palette: 'krov', glyphs: 'ascii', density: coarse ? 5.5 : 7, glow: 0.35,
-  glitch: true, safe: reduceMotion, crt: false, sleep: true, hud: true, sound: false, voice: true, rig: 'mech' };
+  glitch: true, safe: reduceMotion, crt: false, sleep: true, hud: true, sound: false, voice: true, rig: 'evm' };
 const S = Object.assign({}, DEF);
-try { Object.assign(S, JSON.parse(localStorage.getItem('glaz.v2') || '{}')); } catch (e) { /* пусто */ }
+try {
+  const kept = JSON.parse(localStorage.getItem('glaz.v2') || '{}') || {};
+  // линза открывается с обвязкой «ЭВМ»; выбор, сохранённый до того, как она стала основной, один раз сбрасывается
+  if (kept.rigV !== 2) delete kept.rig;
+  Object.assign(S, kept);
+} catch (e) { /* пусто */ }
+S.rigV = 2;
 for (const k of ['kind', 'mode', 'palette', 'glyphs', 'rig']) if (qs.get(k)) S[k] = qs.get(k);
 if (qs.has('hal')) S.kind = 'hal';
 if (qs.get('rig') && !qs.get('kind')) S.kind = 'hal';   // ?rig=evm - обвязка есть только у линзы
-if (S.rig !== 'evm') S.rig = 'mech';
+if (S.rig !== 'mech') S.rig = 'evm';
 if (S.kind !== 'hal') S.kind = 'eye';
 if (!PAL[S.palette]) S.palette = 'krov';
 if (!GLYPHSETS[S.glyphs]) S.glyphs = 'ascii';
@@ -2166,7 +2172,7 @@ const chips = (key, items) => `<div class="row" role="group">${items.map(([v, la
 panel.innerHTML = `
   <h2><span>glaz :: настройки</span><button class="x" id="pclose" aria-label="Закрыть">×</button></h2>
   <section><h3>Вид</h3>${chips('kind', [['eye', 'Живой глаз'], ['hal', 'Линза HAL']])}</section>
-  <section id="secRig"><h3>Обвязка линзы</h3>${chips('rig', [['mech', 'Механика'], ['evm', 'ЭВМ']])}
+  <section id="secRig"><h3>Обвязка линзы</h3>${chips('rig', [['evm', 'ЭВМ'], ['mech', 'Механика']])}
     <div class="row" id="rowBlk"><button class="chip" id="bBlk">Вернуть блоки</button></div></section>
   <section id="secMode"><h3>Режим</h3>${chips('mode', [['one', 'Один глаз'], ['swarm', 'Рой']])}</section>
   <section><h3>Цвет</h3>${chips('palette', Object.entries(PAL).map(([k, p]) =>
