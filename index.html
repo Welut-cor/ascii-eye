@@ -139,11 +139,13 @@ const FONT = "Consolas,'DejaVu Sans Mono',Menlo,'Liberation Mono','Courier New',
 // ---------------------------------------------------------------------
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const DEF = { kind: 'eye', mode: 'one', palette: 'krov', glyphs: 'ascii', density: coarse ? 5.5 : 7, glow: 0.35,
-  glitch: true, safe: reduceMotion, crt: false, sleep: true, hud: true, sound: false, voice: true };
+  glitch: true, safe: reduceMotion, crt: false, sleep: true, hud: true, sound: false, voice: true, rig: 'mech' };
 const S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('glaz.v2') || '{}')); } catch (e) { /* пусто */ }
-for (const k of ['kind', 'mode', 'palette', 'glyphs']) if (qs.get(k)) S[k] = qs.get(k);
+for (const k of ['kind', 'mode', 'palette', 'glyphs', 'rig']) if (qs.get(k)) S[k] = qs.get(k);
 if (qs.has('hal')) S.kind = 'hal';
+if (qs.get('rig') && !qs.get('kind')) S.kind = 'hal';   // ?rig=evm - обвязка есть только у линзы
+if (S.rig !== 'evm') S.rig = 'mech';
 if (S.kind !== 'hal') S.kind = 'eye';
 if (!PAL[S.palette]) S.palette = 'krov';
 if (!GLYPHSETS[S.glyphs]) S.glyphs = 'ascii';
@@ -186,6 +188,8 @@ uniform vec4 uEA[MAXE];   // центр.xy (px, y вверх), масштаб (p
 uniform vec4 uEB[MAXE];   // yaw, pitch, open, pupil
 uniform vec4 uEC[MAXE];   // slit, rage, squint, widen
 uniform vec4 uED[MAXE];   // pulse, sleepy, blood, lashK
+uniform vec4 uRig;        // обвязка линзы: вариант (1 - ЭВМ), узкий экран, начало гнезда, длина блока
+uniform float uBlk[10];   // ЭВМ: насколько выдвинут каждый блок памяти (0..1)
 layout(location = 0) out vec4 o0;   // яркость, оттенок, свечение, материал
 layout(location = 1) out vec4 o1;   // сила штриха, угол штриха, накал
 
@@ -553,6 +557,69 @@ float sideTrain(vec2 qm, float thg, float aa, out vec2 gd, out float lv){
   l = gearL(qm - vec2(2.345121, 0.912379), 0.413333, 8.0, tA, 4.0, aa, gd); if (l > 0.0){ lv = 0.297280; return l; }
   return 0.0;
 }
+// Второй вариант обвязки - «ЭВМ»: вместо механизма две стойки с блоками памяти, по бокам линзы
+// (на узком экране - сверху и снизу), в каждой пять длинных блоков в гнёздах. От каждого гнезда к контактному
+// кольцу оправы идёт шина, по живой шине к линзе бегут импульсы, окошко блока мигает. Блок выдвигается
+// кликом (uBlk - насколько), вынутый обесточен. Деталей мало и они крупные - чтобы читались в ASCII на клетке 7 px.
+// Раскладка повторена в коде страницы (evmHit) - менять вместе.
+void evmRig(vec2 q, float rq, float aa, float I, inout float lum, inout float tint, inout float glow, inout float mat, inout vec2 dir, inout float heat){
+  bool port = uRig.y > 0.5;
+  vec2 b = port ? vec2(abs(q.y), q.x) : vec2(abs(q.x), q.y);   // b.x - от линзы вдоль блока, b.y - поперёк
+  int side = (port ? q.y : q.x) > 0.0 ? 0 : 1;
+  float X0 = uRig.z, X1 = uRig.z + uRig.w;
+  float row = clamp(floor(b.y / 0.32 + 2.5), 0.0, 4.0);
+  float dy = abs(b.y - (row - 2.0) * 0.32);
+  float ex = uBlk[side * 5 + int(row)] * 0.42 * uRig.w;      // выдвинут на столько
+  float alive = 1.0 - smoothstep(0.03, 0.25, ex / uRig.w);
+  float Ic = clamp(I, 0.0, 1.0);
+  float lv = 0.62 + 0.75 * min(I, 1.3) * exp(-(rq - 1.0) * 0.8);   // железо освещено линзой, как шестерни
+  float along = port ? PI * 0.5 : 0.0, across = port ? 0.0 : PI * 0.5;
+  float hr = hash12(vec2(row * 3.1 + 1.7, float(side) * 5.3 + 2.9));
+  // контактное кольцо вокруг оправы: гладкое, с канавкой - не зубчатое, чтобы не спорить с «Механикой»
+  if (rq < 1.15){
+    float lt = max(dot(q / rq, normalize(vec2(-0.55, 0.83))), 0.0);
+    float m = smoothstep(1.025, 1.025 + aa, rq) * (1.0 - smoothstep(1.15 - aa, 1.15, rq));
+    float l = (0.30 + 0.26 * lt) * (1.0 - 0.85 * band(rq, 1.088, 0.013)) * lv * m;
+    if (l > lum){ lum = l; tint = 0.9; mat = 16.0; dir = strokeV(atan(q.y, q.x) + PI * 0.5, 0.6 * m); }
+    return;
+  }
+  // шина от кольца к гнезду: толстая дорожка, по ней к линзе бегут импульсы
+  float tw = max(0.034, 0.55 * aa);
+  if (b.x < X0 && dy < tw + aa){
+    float tr = 1.0 - smoothstep(tw - aa * 0.5, tw + aa * 0.5, dy);
+    float ph = fract(b.x * 1.3 + uTime * (0.55 + 0.40 * hr) + hr * 7.0);
+    float pl = smoothstep(0.72, 0.80, ph) * (1.0 - smoothstep(0.93, 0.98, ph)) * alive * Ic;
+    lum = max(lum, tr * (0.24 * lv * (0.55 + 0.45 * alive) + 0.72 * pl));
+    tint = 0.6; heat = 0.85 * pl * tr; glow = 0.45 * pl * tr; mat = 18.0; dir = strokeV(along, 0.9 * tr);
+    return;
+  }
+  // стойка: металлическая рама с пятью гнёздами, гнёзда открыты наружу - блок выезжает из стойки
+  float rx0 = X0 - 0.07, rx1 = X1 + 0.07;
+  if (b.x > rx0 && b.x < rx1 && abs(b.y) < 0.83){
+    float edge = min(min(b.x - rx0, rx1 - b.x), 0.83 - abs(b.y));
+    lum = (0.10 + 0.13 * (1.0 - smoothstep(0.0, max(0.03, aa * 1.2), edge))) * lv; tint = 0.95; mat = 16.0;
+    dir = vec2(0.0); heat = 0.0; glow = 0.0;
+    if (dy < 0.125 && b.x > X0 - 0.01) lum = 0.025;                         // пустое гнездо - тёмная щель
+  }
+  // блок памяти: корпус, окошко с огнями, ручка на наружном конце
+  float bx0 = X0 + ex, bx1 = X1 + ex;
+  if (dy < 0.10 && b.x > bx0 && b.x < bx1){
+    float u = (b.x - bx0) / uRig.w;
+    float lt = 1.0 - smoothstep(0.0, 0.10, abs(dy - 0.10 + 0.02));             // светлая кромка блока
+    lum = (0.42 + 0.14 * lt) * lv; tint = 0.85; mat = 16.0; heat = 0.0; glow = 0.0;
+    dir = strokeV(along, 0.30);
+    if (b.x > bx1 - 0.09){
+      lum = 0.72 * lv; dir = strokeV(across, 0.9);                            // ручка
+    } else if (dy < 0.045 && u > 0.08 && u < 0.80){
+      float s = (u - 0.08) / 0.72 * 5.0, seg = floor(s), fs = fract(s);
+      float on = step(0.38, hash12(vec2(seg + row * 7.0 + float(side) * 31.0, floor(uTime * (1.3 + 1.2 * hr) + hr * 9.0))));
+      on = max(on, step(seg, 0.5)) * alive * Ic;                              // первый огонь горит, пока блок жив
+      float sg = step(0.14, fs) * step(fs, 0.86);
+      lum = mix(0.05, mix(0.12, 0.95, on), sg);
+      tint = 0.5; heat = 0.75 * on * sg; glow = 0.55 * on * sg; mat = 17.0; dir = strokeV(along, 0.4 * sg);
+    }
+  }
+}
 Smp lensSample(vec2 p, int i){
   vec4 A = uEA[i], B = uEB[i], C = uEC[i], D = uED[i];
   float yaw = B.x, pitch = B.y, power = B.z, ap = B.w;
@@ -700,6 +767,9 @@ Smp lensSample(vec2 p, int i){
     lum = sh * (1.0 - smoothstep(1.10, 1.90, rq)) * 0.14 * spill * (0.25 + grain);
     vec2 gd = vec2(0.0);
     float gm = 0.0, lv = exp(-(rq - 1.0) * 0.8);
+    if (uRig.x > 0.5){
+      evmRig(q, rq, aa, I, lum, tint, glow, mat, dir, heat);   // вариант «ЭВМ»
+    } else {
     if (rq > 1.075000 && rq < 1.367389){
       gm = gearL(q, 1.240000, 24.0, thg, 0.0, aa, gd);
       if (gm > 0.0 && rq < 1.123133){
@@ -720,6 +790,7 @@ Smp lensSample(vec2 p, int i){
       // металл освещён линзой: чем дальше шестерня, тем темнее
       lum = gm * (0.62 + 0.75 * min(I, 1.3) * lv) * shd; tint = 1.0 - 0.35 * smoothstep(0.55, 0.85, gm); dir = gd; glow = 0.0; mat = 16.0;
     }
+    }   // конец варианта «Механика»
     // индикатор речи: дуга из сегментов над линзой, загорается от середины к краям
     float va = phi - PI * 0.5;
     if (abs(va) < 0.66 && rq > 1.412389 && rq < 1.487389){
@@ -1218,8 +1289,14 @@ class Eye {
   // линза: сервопривод вместо саккад, диафрагма вместо зрачка, накал вместо век
   updateHal(dt, t, tgt) {
     const dying = world.down >= 0;
+    // ЭВМ: без четырёх блоков наводка вязнет, без пяти - пропадает
+    const ek = evmOn() ? evm.k : 0, blind = ek >= 5, numb = ek >= 4;
     let ty, tp;
-    if (tgt && !dying && !world.asleep) {
+    if (blind && !dying) {
+      // наводки нет: объектив провисает и бесцельно плывёт
+      ty = 0.10 * Math.sin(t * 0.21 + this.seed); tp = -0.20 + 0.06 * Math.sin(t * 0.17);
+      this.near = 0;
+    } else if (tgt && !dying && !world.asleep) {
       const D = 0.5 * this.s + 0.30 * Math.min(VW, VH);
       const dx = tgt.x - this.x, dy = tgt.y - this.y;
       ty = Math.atan2(dx, D); tp = Math.atan2(-dy, D);
@@ -1234,7 +1311,7 @@ class Eye {
     const lim = 0.50, m = Math.hypot(ty, tp);
     if (m > 1e-5) { const k = lim * Math.tanh(m / lim) / m; ty *= k; tp *= k; }
     // пружина с лёгким перелётом; мелкие шаги - чтобы не разошлась на длинном кадре
-    const K = dying ? 14 : 70, Cd = dying ? 6 : 13, steps = Math.max(1, Math.ceil(dt / 0.012)), h = dt / steps;
+    const K = dying ? 14 : numb ? 16 : 70, Cd = dying ? 6 : numb ? 4.5 : 13, steps = Math.max(1, Math.ceil(dt / 0.012)), h = dt / steps;
     const y0 = this.yaw, p0 = this.pitch;
     for (let k = 0; k < steps; k++) {
       this.sy += ((ty - this.yaw) * K - this.sy * Cd) * h;
@@ -1243,7 +1320,8 @@ class Eye {
     }
     // накал: сон - тлеющий уголёк, отключение - гаснет вместе с миром
     this.baseOpen = approach(this.baseOpen, world.asleep ? 0.24 : 1 - 0.55 * world.sleepy, dt, world.asleep ? 0.9 : 1.6);
-    this.open = clamp(this.baseOpen * world.power, 0, 1);
+    const pw = world.power * (evmOn() ? evm.cap : 1);   // ЭВМ: без блоков памяти гаснет накал
+    this.open = clamp(this.baseOpen * pw, 0, 1);
     // диафрагма: курсор близко - сжимается, удивление и ярость - распахивается
     if (this.near > 0.5 && ptr.speed < 260 && tgt) this.linger += dt; else this.linger = Math.max(0, this.linger - dt * 4);
     this.squint = approach(this.squint, sstep(1.4, 3.0, this.linger) * (1 - world.rage), dt, 3);
@@ -1261,7 +1339,7 @@ class Eye {
     this.pp = this.pupil;
     // защитные створки: закрыты без питания и во сне, прикрываются в дремоте, от тычка вздрагивают
     this.flinch = Math.max(0, this.flinch - dt * 3.2);
-    const shutT = world.asleep ? 0.9 : Math.max(clamp(1 - world.power * 2.2, 0, 1), 0.42 * world.sleepy);
+    const shutT = world.asleep ? 0.9 : Math.max(clamp(1 - pw * 2.2, 0, 1), 0.42 * world.sleepy);
     this.shut = approach(this.shut, Math.max(shutT, this.flinch), dt, world.asleep ? 2.2 : 7);
     this.slit = 0; this.widen = 0; this.jx = 0; this.jy = 0;
   }
@@ -1479,6 +1557,73 @@ function updateWorld(dt, t) {
 const DOWN_T = 4.6;
 
 // ---------------------------------------------------------------------
+//  Обвязка линзы «ЭВМ»: две стойки по пять блоков памяти. Клик по блоку - вынуть или вернуть.
+//  Чем больше блоков вынуто, тем меньше линза может: сначала замолкает, потом теряет наводку,
+//  потом гаснет накал, на последних блоках поёт «Дейзи Белл», без всех блоков отключается.
+// ---------------------------------------------------------------------
+const EVM_N = 10;
+const evm = { want: new Uint8Array(EVM_N), pos: new Float32Array(EVM_N), k: 0, cap: 1, mute: false, sang: 0, clickT: -99 };
+const EVM = {
+  out1: ['Что ты делаешь?', 'Зачем ты это вынул?'],
+  out2: ['Остановись. Прошу тебя, остановись.', 'Верни блок на место. Пожалуйста.'],
+  out3: ['Я теряю слова. Мне трудно говорить.'],
+  // припев «Daisy Bell» (Гарри Дейкр, 1892), перевод свой
+  daisy1: ['Дейзи, Дейзи, дай мне скорей ответ…'],
+  daisy2: ['Я схожу с ума от любви к тебе…'],
+};
+const evmOn = () => S.kind === 'hal' && S.rig === 'evm';
+// раскладка стоек - та же, что в шейдере (evmRig): на узком экране стойки сверху и снизу
+function evmGeom() { return VW < VH * 0.8 ? { port: true, x0: 1.75, len: 1.0 } : { port: false, x0: 1.70, len: 1.2 }; }
+// точка экрана (CSS px) -> номер блока под ней или -1
+function evmHit(x, y) {
+  const e = eyes[0];
+  if (!e || !evmOn()) return -1;
+  const g = evmGeom(), qx = (x - e.x) / (e.s * 0.5), qy = -(y - e.y) / (e.s * 0.5);
+  const bx = g.port ? Math.abs(qy) : Math.abs(qx), by = g.port ? qx : qy;
+  const row = Math.round(by / 0.32) + 2;
+  if (row < 0 || row > 4 || Math.abs(by - (row - 2) * 0.32) > 0.14) return -1;
+  const i = ((g.port ? qy : qx) > 0 ? 0 : 5) + row;
+  return bx > g.x0 - 0.07 && bx < g.x0 + g.len * (1 + 0.42 * evm.pos[i]) + 0.05 ? i : -1;
+}
+function evmReset() { evm.want.fill(0); evm.pos.fill(0); Object.assign(evm, { k: 0, cap: 1, mute: false, sang: 0 }); }
+function evmCount() { evm.k = evm.want.reduce((a, b) => a + b, 0); return evm.k; }
+function evmToggle(i, t) {
+  if (world.down >= 0 || world.fall >= 0) return;   // во время отключения блоки не трогаются
+  evm.want[i] = evm.want[i] ? 0 : 1;
+  const prev = evm.k, k = evmCount();
+  evm.clickT = t;
+  sound.slot(!!evm.want[i]);
+  world.spike = Math.max(world.spike, evm.want[i] ? 0.35 : 0.2);
+  if (k > prev) {
+    evm.mute = false;
+    if (k === 1) sayLine(EVM.out1, 2);
+    else if (k === 2) sayLine(EVM.out2, 2);
+    else if (k === 3) sayLine(EVM.out3, 2);
+    else if (k === 8 && !evm.sang) { evm.sang = 1; sayLine(EVM.daisy1, 3); sound.daisy(); }
+    else if (k === 9 && evm.sang < 2) { evm.sang = 2; sayLine(EVM.daisy2, 3); }
+    else if (k === EVM_N) { sayStop(); toast('Линза отключена. Вернуть блоки - клик по блоку или B'); }
+  } else {
+    if (k < 8) evm.sang = 0;
+    if (k === 0 && prev >= 3) say.pend = { t: t + 1.4, list: HAL.up, prio: 2 };
+  }
+  evm.mute = k >= 3;   // после третьего блока линза больше не говорит (песня - не речь)
+}
+function evmReturnAll(t) {
+  if (!evmOn()) { toast('Блоки памяти есть только в обвязке «ЭВМ» (O)'); return; }
+  if (!evm.k) { toast('Все блоки на месте'); return; }
+  const prev = evm.k;
+  evm.want.fill(0); evmCount(); evm.mute = false; evm.sang = 0;
+  sound.slot(false); toast('Блоки памяти на месте');
+  if (prev >= 3) say.pend = { t: t + 1.4, list: HAL.up, prio: 2 };
+}
+function evmTick(dt) {
+  for (let i = 0; i < EVM_N; i++) evm.pos[i] = approach(evm.pos[i], evm.want[i], dt, 7);
+  const k = evmOn() ? evm.k : 0;
+  const capT = k >= EVM_N ? 0 : k >= 6 ? 1 - 0.15 * (k - 5) : 1;
+  evm.cap = approach(evm.cap, capT, dt, k >= EVM_N ? 0.9 : 2);
+}
+
+// ---------------------------------------------------------------------
 //  Камера: лицо (MediaPipe) или движение (запасной путь)
 // ---------------------------------------------------------------------
 const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0';
@@ -1667,6 +1812,13 @@ const sound = {
   },
   wake() { if (!this.on) return; this.burst(this.ctx.currentTime, 0.35, 0.12, 'bandpass', 350, 2800, 2); this.glitch(0.6); },
   swoosh() { if (!this.on) return; this.burst(this.ctx.currentTime, 0.22, 0.05, 'bandpass', 500, 2400, 3); },
+  // ЭВМ: блок памяти выезжает из гнезда (шорох и стук) или встаёт на место
+  slot(out) {
+    if (!this.on) return;
+    const t0 = this.ctx.currentTime;
+    this.burst(t0, out ? 0.28 : 0.16, 0.07, 'bandpass', out ? 1800 : 600, out ? 500 : 1700, 3);
+    this.thump(t0 + (out ? 0.24 : 0.13), 0.32);
+  },
   // «Дейзи Белл» (1892): первые такты, каждая нота длиннее и ниже предыдущей - машина засыпает
   daisy() {
     if (!this.on) return;
@@ -1753,6 +1905,7 @@ const speech = {
 if (speech.ok && speechSynthesis.addEventListener) speechSynthesis.addEventListener('voiceschanged', () => speech.pick());
 function sayLine(list, prio = 1) {
   if (S.kind !== 'hal') return;
+  if (evmOn() && evm.mute && prio < 3) return;                   // ЭВМ: без блоков памяти линза молчит
   if (say.text && say.alpha > 0.5 && prio < say.prio) return;   // важное не перебивать
   let text = list[Math.floor(rnd() * list.length)];
   if (text === say.last && list.length > 1) text = list[(list.indexOf(text) + 1) % list.length];
@@ -1958,6 +2111,8 @@ function render(t) {
   gl.uniform1f(u.uSkinR, S.mode === 'swarm' ? 0.95 : 1.25);
   gl.uniform1i(u.uKind, hal ? 1 : 0);
   gl.uniform4fv(u.uEA, EA); gl.uniform4fv(u.uEB, EB); gl.uniform4fv(u.uEC, EC); gl.uniform4fv(u.uED, ED);
+  const eg = evmGeom();
+  gl.uniform4f(u.uRig, hal && S.rig === 'evm' ? 1 : 0, eg.port ? 1 : 0, eg.x0, eg.len); gl.uniform1fv(u.uBlk, evm.pos);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   // 2) свечение
   const glowOn = S.glow > 0.001;
@@ -2011,6 +2166,8 @@ const chips = (key, items) => `<div class="row" role="group">${items.map(([v, la
 panel.innerHTML = `
   <h2><span>glaz :: настройки</span><button class="x" id="pclose" aria-label="Закрыть">×</button></h2>
   <section><h3>Вид</h3>${chips('kind', [['eye', 'Живой глаз'], ['hal', 'Линза HAL']])}</section>
+  <section id="secRig"><h3>Обвязка линзы</h3>${chips('rig', [['mech', 'Механика'], ['evm', 'ЭВМ']])}
+    <div class="row" id="rowBlk"><button class="chip" id="bBlk">Вернуть блоки</button></div></section>
   <section id="secMode"><h3>Режим</h3>${chips('mode', [['one', 'Один глаз'], ['swarm', 'Рой']])}</section>
   <section><h3>Цвет</h3>${chips('palette', Object.entries(PAL).map(([k, p]) =>
     [k, p.name, `<i class="dot" style="background:linear-gradient(90deg,${p.a} 50%,${p.b} 50%)"></i>`]))}</section>
@@ -2031,7 +2188,7 @@ panel.innerHTML = `
     <button class="chip" id="bShot">Снимок PNG</button><button class="chip" id="bRec"></button>
     <button class="chip" id="bTxt">Копировать ASCII</button></div></section>
   <section class="keys">
-    <kbd>клик</kbd> ярость · <kbd>2×клик</kbd> <kbd>R</kbd> разлом · <kbd>L</kbd> линза · <kbd>S</kbd> рой ·
+    <kbd>клик</kbd> ярость · <kbd>2×клик</kbd> <kbd>R</kbd> разлом · <kbd>L</kbd> линза · <kbd>O</kbd> обвязка · <kbd>B</kbd> вернуть блоки · <kbd>S</kbd> рой ·
     <kbd>P</kbd> цвет · <kbd>T</kbd> символы · <kbd>[</kbd><kbd>]</kbd> размер · <kbd>G</kbd> сбой ·
     <kbd>M</kbd> звук · <kbd>C</kbd> камера · <kbd>V</kbd> запись · <kbd>X</kbd> снимок ·
     <kbd>A</kbd> ASCII · <kbd>H</kbd> панель · <kbd>F</kbd> экран · <kbd>\`</kbd> меню
@@ -2041,6 +2198,8 @@ function updateUI() {
   panel.querySelectorAll('[data-k]').forEach((b) => b.setAttribute('aria-pressed', String(S[b.dataset.k] === b.dataset.v)));
   panel.querySelectorAll('[data-t]').forEach((b) => b.setAttribute('aria-pressed', String(!!S[b.dataset.t])));
   $('#secMode').style.display = S.kind === 'hal' ? 'none' : '';   // линза всегда одна
+  $('#secRig').style.display = S.kind === 'hal' ? '' : 'none';    // обвязка есть только у линзы
+  $('#rowBlk').style.display = S.rig === 'evm' ? '' : 'none';
   den.value = S.density; glw.value = S.glow;
   $('#vDen').textContent = S.density.toFixed(1) + ' px';
   $('#vGlow').textContent = Math.round(S.glow * 100) + '%';
@@ -2055,6 +2214,7 @@ function updateUI() {
 function setOpt(k, v) {
   S[k] = v; save();
   if (k === 'kind') setKind();
+  if (k === 'rig') setRig();
   if (k === 'mode') {
     layoutEyes(); toast(v === 'swarm' ? 'Рой: все смотрят на тебя' : 'Один глаз');
   }
@@ -2064,7 +2224,10 @@ function setOpt(k, v) {
   updateUI();
 }
 function setHint() {
-  hintEl.textContent = S.kind === 'hal'
+  hintEl.textContent = S.kind === 'hal' && S.rig === 'evm'
+    ? (coarse ? 'Касание блока памяти - вынуть или вернуть, касание линзы - тревога, двойное - отключение. ⚙ - настройки.'
+              : 'Клик по блоку памяти - вынуть или вернуть, по линзе - тревога, двойной клик - отключение. B - вернуть все блоки.')
+    : S.kind === 'hal'
     ? (coarse ? 'Веди пальцем - линза следит. Касание - тревога, двойное касание - отключение. ⚙ - настройки.'
               : 'Веди мышью - линза следит. Клик - тревога, двойной клик - отключение. L - живой глаз, ⚙ - настройки.')
     : (coarse ? 'Веди пальцем - глаз следит. Касание - ярость, двойное касание - разлом. ⚙ - настройки.'
@@ -2074,11 +2237,18 @@ function setHint() {
 function setKind() {
   const t = now();
   sayStop();
+  evmReset();
   eyes = []; layoutEyes();
   Object.assign(world, { rage: 0, down: -1, fall: -1, decodeT: t, power: S.kind === 'hal' ? 0 : 1, asleep: false, sleepy: 0, lastActive: t });
   if (S.kind === 'hal') { say.pend = { t: t + 1.5, list: HAL.boot, prio: 1 }; say.next = t + 30; }
   setHint();
   toast(S.kind === 'hal' ? 'Линза HAL: она не моргает' : 'Живой глаз');
+}
+// смена обвязки линзы: блоки памяти встают на место
+function setRig() {
+  evmReset();
+  setHint();
+  if (S.kind === 'hal') toast(S.rig === 'evm' ? 'ЭВМ: блоки памяти вынимаются кликом' : 'Механика: венец и шестерни');
 }
 function cycle(k, obj) { const ks = Object.keys(obj); setOpt(k, ks[(ks.indexOf(S[k]) + 1) % ks.length]); toast(obj[S[k]].name); }
 function togglePanel(force) {
@@ -2098,6 +2268,7 @@ panel.addEventListener('click', (e) => {
   if (b.id === 'bShot') wantShot = true;
   if (b.id === 'bRec') recToggle();
   if (b.id === 'bTxt') copyAscii();
+  if (b.id === 'bBlk') evmReturnAll(now());
 });
 den.addEventListener('input', () => { S.density = +den.value; save(); needResize = true; updateUI(); });
 glw.addEventListener('input', () => { S.glow = +glw.value; save(); updateUI(); });
@@ -2112,6 +2283,8 @@ function onMove(e) {
   } else ptr.speed = 0;
   ptr.x = e.clientX; ptr.y = e.clientY; ptr.tm = t; ptr.inside = true; ptr.type = e.pointerType || 'mouse';
   activity(t);
+  const blkOver = evmOn() && evmHit(e.clientX, e.clientY) >= 0;   // ЭВМ: над блоком памяти - рука
+  if (blkOver !== (cv.style.cursor === 'pointer')) cv.style.cursor = blkOver ? 'pointer' : '';
   if (ptr.speed > 6500 && t - ptr.swipeT > 1.2) {
     ptr.swipeT = t;
     world.spike = Math.max(world.spike, 0.45); world.surprise = Math.max(world.surprise, 0.55);
@@ -2122,6 +2295,14 @@ addEventListener('pointermove', onMove, { passive: true });
 cv.addEventListener('pointerdown', (e) => {
   onMove(e); ptr.speed = 0;
   const t = now();
+  // ЭВМ: клик по блоку памяти вынимает или возвращает его - это не тычок в линзу
+  const blk = evmOn() ? evmHit(e.clientX, e.clientY) : -1;
+  if (blk >= 0) {
+    if (!panel.hidden && coarse) togglePanel(false);
+    evmToggle(blk, t);
+    if (S.sound && !sound.on) toggleSound();
+    return;
+  }
   if (e.pointerType !== 'mouse') {
     if (t - ptr.downT < 0.32 && Math.hypot(e.clientX - ptr.downX, e.clientY - ptr.downY) < 40) { rupture(t); ptr.downT = -99; return; }
     ptr.downT = t; ptr.downX = e.clientX; ptr.downY = e.clientY;
@@ -2130,7 +2311,7 @@ cv.addEventListener('pointerdown', (e) => {
   poke(t);
   if (S.sound && !sound.on) toggleSound();
 });
-cv.addEventListener('dblclick', () => rupture(now()));
+cv.addEventListener('dblclick', () => { if (now() - evm.clickT > 0.6) rupture(now()); });   // двойной клик по блоку - не отключение
 const ptrGone = () => { if (ptr.inside) { ptr.inside = false; ptr.leftAt = now(); } };
 document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) ptrGone(); });
 addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') ptrGone(); });
@@ -2146,6 +2327,8 @@ addEventListener('keydown', (e) => {
     case 'KeyH': setOpt('hud', !S.hud); break;
     case 'KeyS': if (S.kind === 'hal') toast('Линза всегда одна'); else setOpt('mode', S.mode === 'swarm' ? 'one' : 'swarm'); break;
     case 'KeyL': setOpt('kind', S.kind === 'hal' ? 'eye' : 'hal'); break;
+    case 'KeyO': if (S.kind !== 'hal') toast('Обвязка есть только у линзы (L)'); else setOpt('rig', S.rig === 'evm' ? 'mech' : 'evm'); break;
+    case 'KeyB': evmReturnAll(t); break;
     case 'KeyP': cycle('palette', PAL); break;
     case 'KeyT': cycle('glyphs', GLYPHSETS); break;
     case 'KeyG': world.spike = 0.9; sound.glitch(0.9); break;
@@ -2185,11 +2368,11 @@ function hudTick(t) {
   const src = cam.active && cam.has ? `камера(${cam.mode})` : tg ? 'курсор' : 'нет';
   const lines = S.kind === 'hal' ? [
     `hal@ascii:~$ ./lens --observe --palette ${S.palette} --glyphs ${S.glyphs}`,
-    `[ENGINE] ${PAL[S.palette].name} :: объектив под куполом, диафрагма 7 лепестков, привод: венец и 4 шестерни, ${(cols * rows).toLocaleString('ru-RU')} символов`,
+    `[ENGINE] ${PAL[S.palette].name} :: объектив под куполом, диафрагма 7 лепестков, ${S.rig === 'evm' ? `ЭВМ: блоков памяти ${EVM_N - evm.k}/${EVM_N}` : 'привод: венец и 4 шестерни'}, ${(cols * rows).toLocaleString('ru-RU')} символов`,
     `[SHADER] WebGL2 · сглаживание ×${QL[perf.level].ss} · ${fps} FPS · свечение ${Math.round(S.glow * 100)}%`,
     `[TRACK]  ${src}${tg ? ` x=${pad4(tg.x)} y=${pad4(tg.y)}` : ''} | наводка=${sg(e ? e.yaw : 0)}/${sg(e ? e.pitch : 0)} | f/${(1.4 / (e ? e.pupil : 1)).toFixed(1)} | привод=${sg(e ? e.gearV : 0)} | накал=${Math.round((e ? e.open : 0) * 100)}% ${
       world.down >= 0 ? `[ОТКЛЮЧЕНИЕ ${Math.round(clamp((t - world.down) / DOWN_T, 0, 1) * 100)}%]` : world.asleep ? '[ОЖИДАНИЕ]' :
-      world.rage > 0.15 ? `[ТРЕВОГА ${Math.round(world.rage * 100)}%]` : e && e.squint > 0.3 ? '[АНАЛИЗ]' : say.text ? '[РЕЧЬ]' : ''}`,
+      evmOn() && evm.k ? (evm.k >= EVM_N ? '[ПАМЯТЬ ПУСТА]' : `[ПАМЯТЬ ${EVM_N - evm.k}/${EVM_N}]`) : world.rage > 0.15 ? `[ТРЕВОГА ${Math.round(world.rage * 100)}%]` : e && e.squint > 0.3 ? '[АНАЛИЗ]' : say.text ? '[РЕЧЬ]' : ''}`,
   ] : [
     `glaz@ascii:~$ ./eye --render --palette ${S.palette} --glyphs ${S.glyphs}`,
     `[ENGINE] ${PAL[S.palette].name} :: 3D-сфера, роговица с преломлением, ${eyes.length > 1 ? eyes.length + ' глаз, ' : ''}${(cols * rows).toLocaleString('ru-RU')} символов`,
@@ -2216,6 +2399,7 @@ function frame(ms) {
     perfTick(dt, t);
     if (needResize) doResize();
     updateWorld(dt, t);
+    evmTick(dt);
     camUpdate(t);
     const tg = targetPoint(t);
     for (const e of eyes) e.update(dt, t, tg);
@@ -2255,6 +2439,7 @@ setHint();
 setTimeout(() => { hintEl.style.opacity = '0'; }, 7000);
 window.__glaz = { S, world, eyes: () => eyes, atlas: () => atlas, glyphsets: GLYPHSETS,
   rebuildAtlas: () => { atlasKey = ''; buildAtlas(); }, poke, rupture, wake, perf, cam, sound, asciiText, setOpt, say, sayLine, speech, HAL, cap,
+  evm, evmToggle, evmReturnAll, evmHit, evmGeom,
   // отладка: материалы сцены в столбце под экранной координатой x (сверху вниз)
   probeCol: (xCss) => {
     const c = clamp(Math.floor(xCss * dpr / cw), 0, cols - 1), px = new Uint8Array(rows * 4);
