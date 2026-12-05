@@ -1,10 +1,21 @@
-# ASCII-глаз
+<div align="center">
 
-Глаз из символов, который следит за курсором, пальцем или твоим лицом. Одна HTML-страница на WebGL2, без библиотек и сборки.
+# 👁 ASCII-глаз
 
-**Открыть:** <https://welut-cor.github.io/ascii-eye/> · [лёгкая версия без WebGL](https://welut-cor.github.io/ascii-eye/lite.html)
+**Он следит за тобой.** Глаз из символов на WebGL2 смотрит на курсор, палец или твоё лицо.
 
-![ASCII-глаз](preview.png)
+<a href="https://welut-cor.github.io/ascii-eye/"><img src="media/demo.gif" alt="Глаз из ASCII-символов следит за курсором и злится от клика" width="720"></a>
+
+[![Открыть](https://img.shields.io/badge/%D0%9E%D1%82%D0%BA%D1%80%D1%8B%D1%82%D1%8C-welut--cor.github.io%2Fascii--eye-d8182f?style=for-the-badge&logo=githubpages&logoColor=white)](https://welut-cor.github.io/ascii-eye/)
+
+![WebGL2](https://img.shields.io/badge/WebGL2-GLSL_ES_3.0-2b0a0f?style=flat-square&logo=webgl&logoColor=white)
+![Без зависимостей](https://img.shields.io/badge/%D0%B7%D0%B0%D0%B2%D0%B8%D1%81%D0%B8%D0%BC%D0%BE%D1%81%D1%82%D0%B8-0-2b0a0f?style=flat-square)
+![Один файл](https://img.shields.io/badge/%D0%BE%D0%B4%D0%B8%D0%BD_%D1%84%D0%B0%D0%B9%D0%BB-index.html-2b0a0f?style=flat-square&logo=html5&logoColor=white)
+![Телефон](https://img.shields.io/badge/%D1%82%D0%B5%D0%BB%D0%B5%D1%84%D0%BE%D0%BD-%D0%B4%D0%B0-2b0a0f?style=flat-square)
+
+[Открыть](https://welut-cor.github.io/ascii-eye/) · [Лёгкая версия без WebGL](https://welut-cor.github.io/ascii-eye/lite.html) · [Управление](#управление) · [Как устроено](#как-устроено)
+
+</div>
 
 ## Что умеет
 
@@ -16,6 +27,12 @@
 - **Камера:** глаз следит за твоим лицом (MediaPipe FaceDetector).
 - **Звук**, запись видео, снимок PNG, копирование картинки текстом.
 - Сам подбирает качество под устройство. Без WebGL2 открывается лёгкая версия.
+
+## Варианты
+
+![Палитры, наборы символов и рой](media/gallery.png)
+
+7 палитр × 5 наборов символов × 2 режима. Переключаются в настройках (⚙ или `` ` ``) или клавишами `P`, `T`, `S`.
 
 ## Управление
 
