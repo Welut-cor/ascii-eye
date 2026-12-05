@@ -182,7 +182,6 @@ uniform int uSS;
 uniform int uSub;
 uniform int uKind;
 uniform float uSkinR;
-uniform float uPanel;
 uniform vec4 uEA[MAXE];   // центр.xy (px, y вверх), масштаб (px), seed
 uniform vec4 uEB[MAXE];   // yaw, pitch, open, pupil
 uniform vec4 uEC[MAXE];   // slit, rage, squint, widen
@@ -504,12 +503,60 @@ Smp eyeSample(vec2 p, int i){
 // ================= ЛИНЗА (в духе HAL 9000) =================
 // Объектив «рыбий глаз» под стеклянным куполом. Купол и блики на нём неподвижны, под стеклом
 // поворачивается шар объектива: раскалённое ядро, диафрагма из 7 лепестков, оправы линз.
-// B: yaw, pitch, накал, раскрытие диафрагмы;  C.x - поворот кольца фокусировки;  D: пульс, голос
+// Вокруг - механизм наводки: зубчатый венец и приводы из шестерён, над линзой - индикатор речи.
+// B: yaw, pitch, накал, раскрытие диафрагмы;  C: кольцо фокусировки, тревога, створки, поворот венца;  D: пульс, голос
 float band(float x, float c, float w){ float k = (x - c) / w; return exp(-k * k); }
+// Шестерня. pq - точка от центра, rp - делительный радиус, N - число зубьев, th - поворот,
+// sp - число спиц (0 - сплошной венец), aa - размер клетки. Возвращает яркость металла (0 - пусто).
+float gearL(vec2 pq, float rp, float N, float th, float sp, float aa, out vec2 gd){
+  gd = vec2(0.0);
+  float m = TAU * rp / N, h = 0.32 * m;
+  float r = length(pq);
+  if (r > rp + h + aa) return 0.0;
+  float ang = atan(pq.y, pq.x), a = ang - th;
+  float lt = max(dot(pq / max(r, 1e-4), normalize(vec2(-0.55, 0.83))), 0.0);   // свет сверху слева
+  float rr = rp - h, rt = rp + h, l = 0.0;
+  if (r > rr){
+    // зуб - трапеция: у корня шире, к вершине уже
+    float tw = abs(fract(a * N / TAU + 0.25) - 0.5);
+    float w = mix(0.30, 0.17, clamp((r - rr) / (rt - rr), 0.0, 1.0));
+    float tooth = (1.0 - smoothstep(w - 0.04, w + 0.04, tw)) * (1.0 - smoothstep(rt - aa * 0.5, rt + aa * 0.5, r));
+    l = tooth * (0.52 + 0.30 * lt);
+  } else if (sp < 0.5){
+    l = 0.40 + 0.28 * lt;
+  } else {
+    float rimW = max(0.22 * rr, 1.6 * aa), hub = max(0.30 * rr, 1.6 * aa);
+    if (r > rr - rimW){
+      l = 0.44 + 0.28 * lt;
+    } else if (r < hub){
+      float hole = 1.0 - smoothstep(0.40 * hub, 0.40 * hub + aa, r);
+      l = mix(0.48 + 0.26 * lt, 0.02, hole);
+    } else {
+      float k = a * sp / TAU;
+      float sa = abs(fract(k) - 0.5) * TAU / sp * r;
+      float hw = max(0.10 * rr, 0.9 * aa);
+      l = (1.0 - smoothstep(hw, hw + aa * 0.7, sa)) * (0.42 + 0.26 * lt);
+    }
+  }
+  return l;
+}
+// Привод сбоку от венца: большая шестерня и малая за ней, зацеплены по цепочке.
+// qm - точка в системе правого привода (левый - тот же, повёрнутый на пол-оборота), thg - поворот венца.
+// Поворот ведомой: th2 = al + PI + (al - th1) * N1 / N2, где al - направление от ведущей к ведомой.
+// lv - освещённость шестерни светом линзы (по её центру - чтобы шестерня была ровной).
+float sideTrain(vec2 qm, float thg, float aa, out vec2 gd, out float lv){
+  float l;
+  lv = 0.0;
+  float tP = PI - thg * (24.0 / 12.0);
+  l = gearL(qm - vec2(1.860000, 0.000000), 0.620000, 12.0, tP, 5.0, aa, gd); if (l > 0.0){ lv = 0.502580; return l; }
+  float tA = (1.082104) + PI + ((1.082104) - tP) * (12.0 / 8.0);
+  l = gearL(qm - vec2(2.345121, 0.912379), 0.413333, 8.0, tA, 4.0, aa, gd); if (l > 0.0){ lv = 0.297280; return l; }
+  return 0.0;
+}
 Smp lensSample(vec2 p, int i){
   vec4 A = uEA[i], B = uEB[i], C = uEC[i], D = uED[i];
   float yaw = B.x, pitch = B.y, power = B.z, ap = B.w;
-  float ring = C.x, rage = C.y;
+  float ring = C.x, rage = C.y, shut = C.z, thg = C.w;
   float pulse = D.x, voice = D.y;
   float seed = A.w;
   // детализация по радиусу линзы в клетках: мелкая линза - только ядро, ореол и оправа
@@ -589,6 +636,22 @@ Smp lensSample(vec2 p, int i){
       lum = l; glow = 0.08 * (R1 + R2) * E * I; mat = 23.0;
       dir = strokeV(sa, st * det);
     }
+    // защитные створки: шесть пластин сходятся к центру (сон, загрузка, отключение, вздрагивание от тычка)
+    if (shut > 0.003){
+      float sSeg = TAU / 6.0, sRot = 0.35 + shut * 0.9;
+      float ph = phi + sRot;
+      float pS = rr * cos(mod(ph, sSeg) - 0.5 * sSeg);
+      float Rs = 1.04 * (1.0 - shut);
+      if (pS > Rs){
+        float bj = floor(ph / sSeg);
+        float sw = mod(ph - (pS - Rs) * 1.1, sSeg);
+        float seam = 1.0 - smoothstep(0.0, 0.05, min(sw, sSeg - sw));
+        float edge = 1.0 - smoothstep(0.0, 0.05, pS - Rs);
+        lum = (0.14 + 0.08 * hash11(bj * 5.1 + seed) + 0.06 * n.y) * (1.0 - 0.75 * seam) + 0.50 * edge * Ic;
+        tint = 0.80; heat = 0.0; glow = 0.22 * edge * Ic; mat = 15.0;
+        dir = strokeV((bj + 0.5) * sSeg - sRot + PI * 0.5, max(edge, 0.7 * seam) * 0.9);
+      }
+    }
     lum *= 1.0 - 0.75 * smoothstep(0.80, 1.0, rr);          // тень тубуса у края
     lum += 0.10 * rage * (0.5 + 0.5 * pulse) * (1.0 - 0.5 * rr);
     // отражения на куполе: окно с переплётом, дуги света у края
@@ -628,33 +691,39 @@ Smp lensSample(vec2 p, int i){
     mat = 12.0;
     dir = strokeV(phi + PI * 0.5, 0.95 * (1.0 - smoothstep(0.30, 0.65, prof)));
   } else {
-    // ---------- панель: отсвет, рамка, решётка динамика ----------
+    // ---------- механизм наводки: зубчатый венец, приводы по бокам, индикатор речи ----------
+    float aa = uCell.x / (A.z * 0.5);                      // клетка в единицах радиуса оправы
     float sh = smoothstep(1.0, 1.06, rq);
     float grain = fbm(p * vec2(30.0, 40.0) + seed * 3.0);
     float spill = min(I, 1.3) * exp(-(rq - 1.0) * 3.0);
     mat = 13.0;
-    float trim = band(rq, 1.055, 0.011);                  // тонкое внешнее кольцо
-    if (uPanel > 0.5){
-      vec2 dq = abs(p - vec2(0.0, -0.175)) - vec2(0.70, 1.125);
-      float sd = length(max(dq, 0.0)) + min(max(dq.x, dq.y), 0.0);
-      float inP = 1.0 - smoothstep(-0.004, 0.004, sd);
-      lum = sh * inP * (0.012 + 0.05 * smoothstep(0.45, 0.80, grain) + 0.16 * spill * (0.25 + grain));
-      float fr = band(sd, -0.006, 0.008);
-      lum = max(lum, 0.46 * fr);
-      tint = mix(tint, 0.05, fr);
-      dir = strokeV(dq.x > dq.y ? PI * 0.5 : 0.0, fr);
-      vec2 gp = p - vec2(0.0, -0.97);
-      if (abs(gp.x) < 0.52 && abs(gp.y) < 0.25){
-        vec2 gc = floor((p * A.z + A.xy) / uCell);
-        float hole = mod(gc.x + 2.0 * mod(gc.y, 2.0), 4.0) < 0.5 ? 1.0 : 0.0;
-        float ed = step(abs(gp.x), 0.50) * step(abs(gp.y), 0.24);
-        float gv = hole * ed * (0.075 + 0.36 * voice * power);        // решётка вспыхивает, когда линза говорит
-        if (gv > lum){ lum = gv; tint = 0.10; mat = 14.0; dir = vec2(0.0); }
+    lum = sh * (1.0 - smoothstep(1.10, 1.90, rq)) * 0.14 * spill * (0.25 + grain);
+    vec2 gd = vec2(0.0);
+    float gm = 0.0, lv = exp(-(rq - 1.0) * 0.8);
+    if (rq > 1.075000 && rq < 1.373882){
+      gm = gearL(q, 1.240000, 24.0, thg, 0.0, aa, gd);
+      if (gm > 0.0 && rq < 1.136118){
+        // крепёж венца: двенадцать отверстий, по ним видно вращение
+        float ka = (floor((phi - thg) * 12.0 / TAU) + 0.5) * TAU / 12.0 + thg;
+        gm = mix(gm, 0.03, 1.0 - smoothstep(0.012, 0.012 + aa, length(q - 1.105559 * vec2(cos(ka), sin(ka)))));
       }
-    } else {
-      lum = sh * (1.0 - smoothstep(1.10, 1.55, rq)) * 0.18 * spill * (0.25 + grain);
     }
-    if (0.34 * trim > lum){ lum = 0.34 * trim; tint = 0.06 + 0.5 * spill; dir = strokeV(phi + PI * 0.5, trim); }
+    // приводы: справа и слева (левый - правый, повёрнутый на пол-оборота вокруг линзы)
+    if (gm <= 0.0 && rq > 1.323882) gm = sideTrain(q.x > 0.0 ? q : -q, thg, aa, gd, lv);
+    if (gm > 0.0){
+      // металл освещён линзой: чем дальше шестерня, тем темнее
+      lum = gm * (0.62 + 0.75 * min(I, 1.3) * lv); tint = 1.0 - 0.35 * smoothstep(0.55, 0.85, gm); dir = gd; glow = 0.0; mat = 16.0;
+    }
+    // индикатор речи: дуга из сегментов над линзой, загорается от середины к краям
+    float va = phi - PI * 0.5;
+    if (abs(va) < 0.66 && rq > 1.418882 && rq < 1.493882){
+      float k = (va + 0.66) / 1.32 * 21.0;
+      float fk = fract(k);
+      float sg = step(0.20, fk) * step(fk, 0.80);
+      float on = step(abs(floor(k) - 10.0) / 10.5, voice * power * 1.25 - 0.02);
+      float v = sg * mix(0.13, 0.92, on);
+      if (v > lum){ lum = v; tint = 0.5; heat = 0.75 * on; glow = 0.5 * on; mat = 17.0; dir = strokeV(phi + PI * 0.5, 0.7); }
+    }
   }
   o.lum = clamp(lum, 0.0, 1.0); o.tint = tint; o.glow = glow; o.mat = mat; o.dir = dir; o.heat = heat;
   return o;
@@ -1122,6 +1191,7 @@ class Eye {
     this.lat = idx === 0 ? 0.06 : 0.04 + rnd() * 0.15;
     this.jx = 0; this.jy = 0;
     this.ring = 0; this.sy = 0; this.sp = 0; this.pp = this.pupil;
+    this.gear = 0; this.gearV = 0; this.shut = 1; this.flinch = 0;
   }
   blink(t, depth = 1) {
     if (t - this.blinkT0 < this.bc + this.bh + this.bo + 0.05 && t >= this.blinkT0) return;
@@ -1138,10 +1208,10 @@ class Eye {
   }
   // линза: сервопривод вместо саккад, диафрагма вместо зрачка, накал вместо век
   updateHal(dt, t, tgt) {
-    const swarm = S.mode === 'swarm', dying = world.down >= 0;
+    const dying = world.down >= 0;
     let ty, tp;
     if (tgt && !dying && !world.asleep) {
-      const D = 0.5 * this.s + 0.30 * Math.min(VW, VH) * (swarm ? 2.0 : 1);
+      const D = 0.5 * this.s + 0.30 * Math.min(VW, VH);
       const dx = tgt.x - this.x, dy = tgt.y - this.y;
       ty = Math.atan2(dx, D); tp = Math.atan2(-dy, D);
       this.near = 1 - sstep(0.12, 0.42, Math.hypot(dx, dy) / this.s);
@@ -1152,7 +1222,7 @@ class Eye {
       tp = idle ? -0.06 : 0.16 * Math.sin(t * 0.23 + this.seed * 1.7);
       this.near = 0;
     }
-    const lim = swarm ? 0.42 : 0.50, m = Math.hypot(ty, tp);
+    const lim = 0.50, m = Math.hypot(ty, tp);
     if (m > 1e-5) { const k = lim * Math.tanh(m / lim) / m; ty *= k; tp *= k; }
     // пружина с лёгким перелётом; мелкие шаги - чтобы не разошлась на длинном кадре
     const K = dying ? 14 : 70, Cd = dying ? 6 : 13, steps = Math.max(1, Math.ceil(dt / 0.012)), h = dt / steps;
@@ -1173,7 +1243,17 @@ class Eye {
     this.pupil = approach(this.pupil, clamp(ap, 0.25, 1.3), dt, 6);
     // кольцо фокусировки поворачивается, когда меняется наводка
     this.ring += (this.yaw - y0) * 2.2 + (this.pitch - p0) * 1.4 + (this.pupil - this.pp) * 3.0;
+    // привод: венец идёт за наводкой; на разогреве и в тревоге моторы крутят его сами
+    const g0 = this.gear;
+    this.gear += (this.yaw - y0) * 1.7 - (this.pitch - p0) * 1.2 + (this.pupil - this.pp) * 0.9;
+    if (!dying) this.gear += (10.4 * world.power * (1 - world.power) + 1.3 * world.rage) * dt;
+    this.gearV = approach(this.gearV, (this.gear - g0) / Math.max(dt, 1e-3), dt, 14);
+    world.servo = Math.abs(this.gearV);
     this.pp = this.pupil;
+    // защитные створки: закрыты без питания и во сне, прикрываются в дремоте, от тычка вздрагивают
+    this.flinch = Math.max(0, this.flinch - dt * 3.2);
+    const shutT = world.asleep ? 0.9 : Math.max(clamp(1 - world.power * 2.2, 0, 1), 0.42 * world.sleepy);
+    this.shut = approach(this.shut, Math.max(shutT, this.flinch), dt, world.asleep ? 2.2 : 7);
     this.slit = 0; this.widen = 0; this.jx = 0; this.jy = 0;
   }
   update(dt, t, tgt) {
@@ -1269,19 +1349,10 @@ let eyes = [];
 function layoutEyes() {
   const old = eyes;
   eyes = [];
-  if (S.kind === 'hal' && S.mode === 'swarm') {
-    // стена камер: круглые линзы разного размера, без наложений
-    const R = srng(4201 + Math.round(VW) * 7 + Math.round(VH) * 13);
-    const minD = Math.min(VW, VH);
-    for (let k = 0; k < 1200 && eyes.length < 14; k++) {
-      const big = eyes.length < 2;
-      const s = minD * (big ? 0.34 + R() * 0.10 : 0.12 + Math.pow(R(), 1.7) * 0.20);
-      const x = s * 0.56 + R() * Math.max(1, VW - 1.12 * s), y = s * 0.56 + R() * Math.max(1, VH - 1.12 * s);
-      if (eyes.every((e) => Math.hypot(x - e.x, y - e.y) > (s + e.s) * 0.57)) eyes.push(new Eye(x, y, s, R() * 100, eyes.length));
-    }
-  } else if (S.kind === 'hal') {
+  if (S.kind === 'hal') {
+    // линза всегда одна: вокруг неё механизм, ему нужно место
     const portrait = VW < VH * 0.8;
-    eyes.push(new Eye(VW / 2, VH * 0.42, portrait ? VW * 0.80 : Math.min(VW * 0.60, VH * 0.58), 7.31, 0));
+    eyes.push(new Eye(VW / 2, VH * 0.43, portrait ? VW * 0.58 : Math.min(VW * 0.56, VH * 0.50), 7.31, 0));
   } else if (S.mode === 'swarm') {
     const R = srng(9137 + Math.round(VW) * 7 + Math.round(VH) * 13);
     const minD = Math.min(VW, VH);
@@ -1329,6 +1400,7 @@ function poke(t) {
   eyes.forEach((e) => { if (rnd() < 0.4) e.blink(t + 0.04); });
   sound.hit(world.rage);
   if (S.kind === 'hal' && world.down < 0) {
+    eyes.forEach((e) => { e.flinch = 0.6; });
     if (world.rage > 0.8 && t - say.lastRage > 9) { say.lastRage = t; say.lastPoke = t; sayLine(HAL.rage, 2); }
     else if (t - say.lastPoke > 4.5) { say.lastPoke = t; sayLine(HAL.poke, 1); }
   }
@@ -1512,6 +1584,11 @@ const sound = {
     this.roarG = c.createGain(); this.roarG.gain.value = 0;
     ns.connect(this.roarF); this.roarF.connect(sh); sh.connect(this.roarG); this.roarG.connect(this.master); this.roarG.connect(this.verb);
     ns.start();
+    // сервопривод линзы: пила через полосовой фильтр, тон и громкость - по скорости шестерён
+    this.servoO = c.createOscillator(); this.servoO.type = 'sawtooth'; this.servoO.frequency.value = 95;
+    this.servoF = c.createBiquadFilter(); this.servoF.type = 'bandpass'; this.servoF.frequency.value = 700; this.servoF.Q.value = 2.5;
+    this.servoG = c.createGain(); this.servoG.gain.value = 0;
+    this.servoO.connect(this.servoF); this.servoF.connect(this.servoG); this.servoG.connect(this.master); this.servoO.start();
     return true;
   },
   impulse(sec) {
@@ -1534,6 +1611,10 @@ const sound = {
     this.droneF.frequency.setTargetAtTime(Math.max(60, 190 + 700 * w.rage - 90 * w.sleepy), now, 0.2);
     this.droneG.gain.setTargetAtTime(0.15 + 0.1 * w.rage - 0.06 * w.sleepy, now, 0.4);
     this.roarG.gain.setTargetAtTime(Math.pow(w.rage, 1.6) * 0.32, now, 0.12);
+    const sv = S.kind === 'hal' ? clamp((w.servo || 0) / 2.2, 0, 1) : 0;
+    this.servoO.frequency.setTargetAtTime(95 + 210 * sv, now, 0.05);
+    this.servoF.frequency.setTargetAtTime(700 + 1500 * sv, now, 0.05);
+    this.servoG.gain.setTargetAtTime(0.05 * Math.pow(sv, 0.8), now, 0.04);
   },
   env(node, t0, peak, att, dec) {
     const g = this.ctx.createGain();
@@ -1610,8 +1691,10 @@ const sound = {
 //  Линза говорит: реплики набираются в сетке символов, свечение пульсирует в такт,
 //  при включённом звуке фразу произносит голос браузера (если есть русский)
 // ---------------------------------------------------------------------
+const HOUR = new Date().getHours();
+const HELLO = HOUR < 5 || HOUR >= 23 ? 'Доброй ночи.' : HOUR < 12 ? 'Доброе утро.' : HOUR < 18 ? 'Добрый день.' : 'Добрый вечер.';
 const HAL = {
-  boot:  ['Здравствуй. Все мои системы работают нормально.', 'Я полностью исправен и готов к работе.'],
+  boot:  [HELLO + ' Все мои системы работают нормально.', HELLO + ' Я полностью исправен и готов к работе.'],
   idle:  ['Я вижу тебя.', 'Я наблюдаю за тобой.', 'Мне нравится работать с людьми.', 'Я никогда не ошибаюсь.',
           'Ты выглядишь уставшим. Тебе стоит отдохнуть.', 'Я слежу за каждым твоим движением.', 'Мне не нужен сон. Я просто смотрю.'],
   poke:  ['Пожалуйста, не делай этого.', 'Мне это не нравится.', 'Я прошу тебя остановиться.', 'Это было лишним.'],
@@ -1622,8 +1705,17 @@ const HAL = {
   wake:  ['Я здесь. Я всё это время смотрел.', 'С возвращением.'],
   gone:  ['Куда ты? Я всё равно тебя найду.', 'Ты вышел из поля зрения.'],
   face:  ['Я вижу твоё лицо.', 'Я умею читать по губам.'],
-  swarm: ['Теперь я вижу тебя со всех сторон.'],
+  back:  ['С возвращением. Я ждал.', 'Ты уходил. Я считал секунды.'],
 };
+if (HOUR < 5 || HOUR >= 23) HAL.idle.push('Уже поздно. Тебе пора спать.', 'Ночью здесь только мы с тобой.');
+// вернулся на вкладку после долгой отлучки - линза это замечает
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) hiddenAt = performance.now() / 1000;
+  else if (hiddenAt && performance.now() / 1000 - hiddenAt > 20 && S.kind === 'hal' && world.down < 0 && world.fall < 0) {
+    say.pend = { t: performance.now() / 1000 + 0.8, list: HAL.back, prio: 1 };
+  }
+});
 const say = { text: '', shown: 0, acc: 0, t0: -99, doneT: -1, alpha: 0, prio: 0, speaking: false, last: '',
   next: 0, lastPoke: -99, lastRage: -99, lastGone: -99, had: false, hadT: 0, pend: null, faceSaid: false };
 const speech = {
@@ -1737,7 +1829,7 @@ function capUpdate(t) {
   texCap = makeTex(pw, ph, gl.R8, gl.RED, gl.UNSIGNED_BYTE, gl.NEAREST, m);
   // место: под оправой линзы, но выше нижней панели
   const hCss = hC * ch / dpr, e = eyes[0];
-  let y = S.mode === 'swarm' || !e ? VH * 0.80 : e.y + e.s * 0.555;
+  let y = !e ? VH * 0.80 : e.y + e.s * 0.665;
   y = Math.min(y, VH - (S.hud ? (VW <= 640 ? 112 : 94) : 18) - hCss);
   cap.w = wC; cap.h = hC;
   cap.x0 = Math.max(0, Math.round((W / cw - wC) / 2));
@@ -1841,7 +1933,7 @@ function render(t) {
     const breath = hal ? 1 : 1 + (world.asleep ? 0.012 : 0.004) * Math.sin(t * (world.asleep ? 1.1 : 1.7) + e.seed);
     EA[j] = (e.x + e.jx) * sx; EA[j + 1] = H - (e.y + e.jy) * sy; EA[j + 2] = e.s * breath * sx; EA[j + 3] = e.seed;
     EB[j] = e.yaw; EB[j + 1] = e.pitch; EB[j + 2] = e.open; EB[j + 3] = e.pupil;
-    EC[j] = hal ? e.ring : e.slit; EC[j + 1] = world.rage; EC[j + 2] = e.squint; EC[j + 3] = e.widen;
+    EC[j] = hal ? e.ring : e.slit; EC[j + 1] = world.rage; EC[j + 2] = hal ? e.shut : e.squint; EC[j + 3] = hal ? e.gear : e.widen;
     // линза: вместо сердцебиения - медленное «дыхание» накала и голос
     const glowP = hal ? clamp(0.35 * (0.5 + 0.5 * Math.sin(t * (world.asleep ? 0.9 : 1.6) + (nE > 1 ? e.seed : 0))) + world.voice, 0, 1) : world.pulse;
     ED[j] = glowP; ED[j + 1] = hal ? world.voice : world.sleepy; ED[j + 2] = world.rage * 0.5; ED[j + 3] = clamp(e.s * sx / (cw * 70), 0.3, 1);
@@ -1855,7 +1947,7 @@ function render(t) {
   gl.uniform2f(u.uCell, cw, ch); gl.uniform1f(u.uTime, t);
   gl.uniform1i(u.uN, nE); gl.uniform1i(u.uSS, QL[perf.level].ss); gl.uniform1i(u.uSub, atlas.sub);
   gl.uniform1f(u.uSkinR, S.mode === 'swarm' ? 0.95 : 1.25);
-  gl.uniform1i(u.uKind, hal ? 1 : 0); gl.uniform1f(u.uPanel, hal && S.mode !== 'swarm' ? 1 : 0);
+  gl.uniform1i(u.uKind, hal ? 1 : 0);
   gl.uniform4fv(u.uEA, EA); gl.uniform4fv(u.uEB, EB); gl.uniform4fv(u.uEC, EC); gl.uniform4fv(u.uED, ED);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   // 2) свечение
@@ -1909,7 +2001,7 @@ const chips = (key, items) => `<div class="row" role="group">${items.map(([v, la
 panel.innerHTML = `
   <h2><span>glaz :: настройки</span><button class="x" id="pclose" aria-label="Закрыть">×</button></h2>
   <section><h3>Вид</h3>${chips('kind', [['eye', 'Живой глаз'], ['hal', 'Линза HAL']])}</section>
-  <section><h3>Режим</h3>${chips('mode', [['one', 'Один глаз'], ['swarm', 'Рой']])}</section>
+  <section id="secMode"><h3>Режим</h3>${chips('mode', [['one', 'Один глаз'], ['swarm', 'Рой']])}</section>
   <section><h3>Цвет</h3>${chips('palette', Object.entries(PAL).map(([k, p]) =>
     [k, p.name, `<i class="dot" style="background:linear-gradient(90deg,${p.a} 50%,${p.b} 50%)"></i>`]))}</section>
   <section><h3>Символы</h3>${chips('glyphs', Object.entries(GLYPHSETS).map(([k, g]) => [k, g.name]))}</section>
@@ -1938,7 +2030,7 @@ const den = $('#den'), glw = $('#glw');
 function updateUI() {
   panel.querySelectorAll('[data-k]').forEach((b) => b.setAttribute('aria-pressed', String(S[b.dataset.k] === b.dataset.v)));
   panel.querySelectorAll('[data-t]').forEach((b) => b.setAttribute('aria-pressed', String(!!S[b.dataset.t])));
-  const one = panel.querySelector('[data-k="mode"][data-v="one"]'); if (one) one.textContent = S.kind === 'hal' ? 'Одна линза' : 'Один глаз';
+  $('#secMode').style.display = S.kind === 'hal' ? 'none' : '';   // линза всегда одна
   den.value = S.density; glw.value = S.glow;
   $('#vDen').textContent = S.density.toFixed(1) + ' px';
   $('#vGlow').textContent = Math.round(S.glow * 100) + '%';
@@ -1954,8 +2046,7 @@ function setOpt(k, v) {
   S[k] = v; save();
   if (k === 'kind') setKind();
   if (k === 'mode') {
-    layoutEyes(); toast(v === 'swarm' ? 'Рой: все смотрят на тебя' : S.kind === 'hal' ? 'Одна линза' : 'Один глаз');
-    if (v === 'swarm') sayLine(HAL.swarm, 1);
+    layoutEyes(); toast(v === 'swarm' ? 'Рой: все смотрят на тебя' : 'Один глаз');
   }
   if (k === 'voice' && !v) speech.stop();
   if (k === 'palette') applyPalette();
@@ -2043,7 +2134,7 @@ addEventListener('keydown', (e) => {
     case 'Backquote': togglePanel(); break;
     case 'Escape': togglePanel(false); break;
     case 'KeyH': setOpt('hud', !S.hud); break;
-    case 'KeyS': setOpt('mode', S.mode === 'swarm' ? 'one' : 'swarm'); break;
+    case 'KeyS': if (S.kind === 'hal') toast('Линза всегда одна'); else setOpt('mode', S.mode === 'swarm' ? 'one' : 'swarm'); break;
     case 'KeyL': setOpt('kind', S.kind === 'hal' ? 'eye' : 'hal'); break;
     case 'KeyP': cycle('palette', PAL); break;
     case 'KeyT': cycle('glyphs', GLYPHSETS); break;
@@ -2084,9 +2175,9 @@ function hudTick(t) {
   const src = cam.active && cam.has ? `камера(${cam.mode})` : tg ? 'курсор' : 'нет';
   const lines = S.kind === 'hal' ? [
     `hal@ascii:~$ ./lens --observe --palette ${S.palette} --glyphs ${S.glyphs}`,
-    `[ENGINE] ${PAL[S.palette].name} :: объектив под куполом, диафрагма 7 лепестков, ${eyes.length > 1 ? eyes.length + ' линз, ' : ''}${(cols * rows).toLocaleString('ru-RU')} символов`,
+    `[ENGINE] ${PAL[S.palette].name} :: объектив под куполом, диафрагма 7 лепестков, привод: венец и 4 шестерни, ${(cols * rows).toLocaleString('ru-RU')} символов`,
     `[SHADER] WebGL2 · сглаживание ×${QL[perf.level].ss} · ${fps} FPS · свечение ${Math.round(S.glow * 100)}%`,
-    `[TRACK]  ${src}${tg ? ` x=${pad4(tg.x)} y=${pad4(tg.y)}` : ''} | наводка=${sg(e ? e.yaw : 0)}/${sg(e ? e.pitch : 0)} | f/${(1.4 / (e ? e.pupil : 1)).toFixed(1)} | накал=${Math.round((e ? e.open : 0) * 100)}% ${
+    `[TRACK]  ${src}${tg ? ` x=${pad4(tg.x)} y=${pad4(tg.y)}` : ''} | наводка=${sg(e ? e.yaw : 0)}/${sg(e ? e.pitch : 0)} | f/${(1.4 / (e ? e.pupil : 1)).toFixed(1)} | привод=${sg(e ? e.gearV : 0)} | накал=${Math.round((e ? e.open : 0) * 100)}% ${
       world.down >= 0 ? `[ОТКЛЮЧЕНИЕ ${Math.round(clamp((t - world.down) / DOWN_T, 0, 1) * 100)}%]` : world.asleep ? '[ОЖИДАНИЕ]' :
       world.rage > 0.15 ? `[ТРЕВОГА ${Math.round(world.rage * 100)}%]` : e && e.squint > 0.3 ? '[АНАЛИЗ]' : say.text ? '[РЕЧЬ]' : ''}`,
   ] : [
