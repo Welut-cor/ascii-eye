@@ -1378,7 +1378,12 @@ function layoutEyes() {
   }
   eyes.forEach((e, i) => {
     const o = old[i];
-    if (o) { e.yaw = o.yaw; e.pitch = o.pitch; e.baseOpen = o.baseOpen; e.open = o.open; e.pupil = o.pupil; e.pp = o.pupil; e.ring = o.ring; e.nextBlink = o.nextBlink; }
+    if (o) {
+      e.yaw = o.yaw; e.pitch = o.pitch; e.baseOpen = o.baseOpen; e.open = o.open; e.pupil = o.pupil; e.pp = o.pupil; e.ring = o.ring; e.nextBlink = o.nextBlink;
+      // линза при смене размера знака или окна остаётся той же: створки не захлопываются, шестерни и привод не прыгают в ноль
+      e.shut = o.shut; e.flinch = o.flinch; e.gear = o.gear; e.gearV = o.gearV; e.sy = o.sy; e.sp = o.sp;
+      e.squint = o.squint; e.linger = o.linger; e.near = o.near;
+    }
   });
 }
 
