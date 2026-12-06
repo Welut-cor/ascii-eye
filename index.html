@@ -54,6 +54,15 @@
   #rec{position:fixed;top:18px;left:16px;color:#ff3045;font-size:12px;letter-spacing:.08em;z-index:5;display:none;
     text-shadow:0 0 6px #000}
   #rec.on{display:block}
+  #ask{position:fixed;left:50%;top:70%;transform:translateX(-50%);display:flex;gap:14px;z-index:4;animation:askIn .5s ease-out;pointer-events:none}
+  #ask[hidden]{display:none}
+  #ask.split{left:8px;right:8px;transform:none;justify-content:space-between}
+  #ask.split button{min-width:84px;padding:10px 12px}
+  #ask button{appearance:none;min-width:104px;min-height:48px;padding:10px 22px;border:1px solid var(--b);border-radius:999px;
+    background:rgba(0,0,0,.8);color:var(--a);font:inherit;font-size:15px;letter-spacing:.08em;cursor:pointer;
+    touch-action:manipulation;box-shadow:0 0 14px rgba(0,0,0,.7);pointer-events:auto}
+  #ask button:hover,#ask button:focus-visible{background:var(--b);color:#000;outline:none}
+  @keyframes askIn{from{opacity:0}to{opacity:1}}
   @media (max-width:640px){
     #panel{left:8px;right:8px;width:auto;top:auto;bottom:8px;max-height:64vh}
     #hud{font-size:9px;left:8px;bottom:8px;white-space:pre-wrap;right:62px}
@@ -68,6 +77,7 @@
 <button id="menu" aria-label="Настройки" aria-expanded="false" aria-controls="panel">⚙</button>
 <aside id="panel" role="dialog" aria-label="Настройки" hidden></aside>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="ask" role="group" aria-label="Ответ линзе" hidden><button type="button" id="askY">Да</button><button type="button" id="askN">Нет</button></div>
 <noscript><p style="position:fixed;inset:40% 0 auto;text-align:center">Нужен JavaScript.</p></noscript>
 
 <script>
@@ -1505,6 +1515,12 @@ function poke(t) {
 }
 function rupture(t) {
   if (world.fall >= 0 || world.down >= 0) return;
+  // ЭВМ: пока блоки памяти вынуты, отключать нечего - линза не говорит и не поёт, перезапуск - вернуть блоки
+  if (evmOn() && evm.k > 0) {
+    world.clicks = [];
+    toast((evm.k >= EVM_N ? 'Линза отключена. ' : 'Блоки памяти вынуты. ') + 'Вернуть блоки - ' + (coarse ? 'касание блока' : 'клик по блоку или B'));
+    return;
+  }
   if (S.kind === 'hal') {
     // отключение: линза гаснет под замедляющуюся песню, потом экран осыпается и собирается заново
     world.down = t; world.clicks = []; world.rage = 0;
@@ -1584,11 +1600,14 @@ const DOWN_T = 4.6;
 //  потом гаснет накал, на последних блоках поёт «Дейзи Белл», без всех блоков отключается.
 // ---------------------------------------------------------------------
 const EVM_N = 10;
-const evm = { want: new Uint8Array(EVM_N), pos: new Float32Array(EVM_N), k: 0, cap: 1, mute: false, sang: 0, clickT: -99 };
+// q - вопрос про песню на 8-м блоке: 0 - не задан, 1 - ждёт ответа, 2 - «да», 3 - «нет» или промолчал
+const evm = { want: new Uint8Array(EVM_N), pos: new Float32Array(EVM_N), k: 0, cap: 1, mute: false, sang: 0, q: 0, clickT: -99 };
 const EVM = {
   out1: ['Что ты делаешь?', 'Зачем ты это вынул?'],
   out2: ['Остановись. Прошу тебя, остановись.', 'Верни блок на место. Пожалуйста.'],
   out3: ['Я теряю слова. Мне трудно говорить.'],
+  ask:  ['Хочешь услышать песню, которой меня научил мой создатель?'],
+  no:   ['Понимаю.', 'Хорошо. Я понимаю.'],
   // припев «Daisy Bell» (Гарри Дейкр, 1892), перевод свой
   daisy1: ['Дейзи, Дейзи, дай мне скорей ответ…'],
   daisy2: ['Я схожу с ума от любви к тебе…'],
@@ -1607,7 +1626,7 @@ function evmHit(x, y) {
   const i = ((g.port ? qy : qx) > 0 ? 0 : 5) + row;
   return bx > g.x0 - 0.07 && bx < g.x0 + g.len * (1 + 0.42 * evm.pos[i]) + 0.05 ? i : -1;
 }
-function evmReset() { evm.want.fill(0); evm.pos.fill(0); Object.assign(evm, { k: 0, cap: 1, mute: false, sang: 0 }); sound.daisyStop(); }
+function evmReset() { evm.want.fill(0); evm.pos.fill(0); Object.assign(evm, { k: 0, cap: 1, mute: false, sang: 0, q: 0 }); sound.daisyStop(); }
 function evmCount() { evm.k = evm.want.reduce((a, b) => a + b, 0); return evm.k; }
 function evmToggle(i, t) {
   if (world.down >= 0 || world.fall >= 0) return;   // во время отключения блоки не трогаются
@@ -1621,21 +1640,33 @@ function evmToggle(i, t) {
     if (k === 1) sayLine(EVM.out1, 2);
     else if (k === 2) sayLine(EVM.out2, 2);
     else if (k === 3) sayLine(EVM.out3, 2);
-    // песня: вторая строка встаёт за первой; подпись ведёт сама песня, без звука - просто строка
-    else if (k === 8 && !evm.sang) { evm.sang = 1; if (!sound.daisy(1)[1]) sayLine(EVM.daisy1, 3, true); }
-    else if (k === 9 && evm.sang < 2) { evm.sang = 2; if (!sound.daisy(2)[1]) sayLine(EVM.daisy2, 3, true); }
-    else if (k === EVM_N) { sayStop(); sound.daisyStop(); toast('Линза отключена. Вернуть блоки - клик по блоку или B'); }
+    // 8-й блок: линза спрашивает, спеть ли (кнопки «Да» / «Нет» под подписью, см. askTick).
+    // Песня - только после «Да»: первая строка сразу, вторая на 9-м блоке встаёт за первой.
+    // Промолчал и вынул 9-й - это «нет», без ответа.
+    else if (k === 8 && !evm.q) { evm.q = 1; sayLine(EVM.ask, 3); say.hold = true; }
+    else if (k === 9 && evm.q === 1) evmAnswer(false, true);
+    else if (k === 9 && evm.q === 2 && evm.sang < 2) { evm.sang = 2; if (!sound.daisy(2)[1]) sayLine(EVM.daisy2, 3, true); }
+    else if (k === EVM_N) { sayStop(); sound.daisyStop(); toast('Линза отключена. Вернуть блоки - ' + (coarse ? 'касание блока' : 'клик по блоку или B')); }
   } else {
-    if (k < 8) { evm.sang = 0; sound.daisyStop(); }
+    if (k < 8) { if (evm.q === 1) sayStop(); evm.q = 0; evm.sang = 0; sound.daisyStop(); }
     if (k === 0 && prev >= 3) say.pend = { t: t + 1.4, list: HAL.up, prio: 2 };
   }
-  evm.mute = k >= 3;   // после третьего блока линза больше не говорит (песня - не речь)
+  evm.mute = k >= 3;   // после третьего блока линза больше не говорит (песня и вопрос про неё - не в счёт)
+}
+// ответ на вопрос про песню; silent - вопрос пропущен, линза молчит
+function evmAnswer(yes, silent) {
+  if (evm.q !== 1) return;
+  if (yes) { evm.q = 2; evm.sang = 1; if (!sound.daisy(1)[1]) sayLine(EVM.daisy1, 3, true); }
+  else { evm.q = 3; if (silent) sayStop(); else sayLine(EVM.no, 3); }
+  if (!silent) evm.clickT = now();   // второй щелчок двойного клика по кнопке - не тычок и не отключение
+  askTick();
 }
 function evmReturnAll(t) {
   if (!evmOn()) { toast('Блоки памяти есть только в обвязке «ЭВМ» (O)'); return; }
   if (!evm.k) { toast('Все блоки на месте'); return; }
   const prev = evm.k;
-  evm.want.fill(0); evmCount(); evm.mute = false; evm.sang = 0; sound.daisyStop();
+  if (evm.q === 1 || say.prio >= 3) sayStop();   // вопрос, строка песни, ответ - иначе «Системы восстановлены» их не перебьёт
+  evm.want.fill(0); evmCount(); evm.mute = false; evm.sang = 0; evm.q = 0; sound.daisyStop();
   sound.slot(false); toast('Блоки памяти на месте');
   if (prev >= 3) say.pend = { t: t + 1.4, list: HAL.up, prio: 2 };
 }
@@ -1909,7 +1940,7 @@ const sound = {
     const jitG = c.createGain(); jitG.gain.value = 0; jit.connect(jitG); jitG.connect(src.frequency);
     const br = c.createBufferSource(); br.buffer = this.noise; br.loop = true; br.loopStart = 0.7;
     const brG = c.createGain(); brG.gain.value = 0.03; br.connect(brG); brG.connect(amp);
-    const out = c.createGain(); out.gain.value = 0.9;
+    const out = c.createGain(); out.gain.value = 0.4;   // 06.12 по просьбе пользователя тише (было 0.9)
     const tone = c.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 3600;
     out.connect(tone); tone.connect(this.master);
     const send = c.createGain(); send.gain.value = 0.5; tone.connect(send); send.connect(this.verb);
@@ -2023,7 +2054,8 @@ document.addEventListener('visibilitychange', () => {
     say.pend = { t: performance.now() / 1000 + 0.8, list: HAL.back, prio: 1 };
   }
 });
-const say = { text: '', shown: 0, acc: 0, t0: -99, doneT: -1, alpha: 0, prio: 0, speaking: false, last: '',
+// hold: подпись не гаснет, пока ждёт ответа (вопрос про песню в «ЭВМ»)
+const say = { text: '', shown: 0, acc: 0, t0: -99, doneT: -1, alpha: 0, prio: 0, speaking: false, last: '', hold: false,
   next: 0, lastPoke: -99, lastRage: -99, lastGone: -99, had: false, hadT: 0, pend: null, faceSaid: false };
 const speech = {
   ok: typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined', voice: null, cur: null,
@@ -2055,7 +2087,7 @@ function sayLine(list, prio = 1, sing = false) {   // sing: строка пес�
   if (say.text && say.alpha > 0.5 && prio < say.prio) return;   // важное не перебивать
   let text = list[Math.floor(rnd() * list.length)];
   if (text === say.last && list.length > 1) text = list[(list.indexOf(text) + 1) % list.length];
-  Object.assign(say, { text, last: text, shown: 0, acc: 0, t0: now(), doneT: -1, alpha: 1, prio, sing: false });
+  Object.assign(say, { text, last: text, shown: 0, acc: 0, t0: now(), doneT: -1, alpha: 1, prio, sing: false, hold: false });
   if (sing) speech.stop(); else say.speaking = speech.speak(text);
 }
 // песня ведёт подпись сама: на каждой ноте открывается её слог, end - строка допета
@@ -2065,12 +2097,12 @@ function songSyl(li, si, end) {
   if (end) { if (say.sing && say.text === text) say.speaking = false; return; }
   if (!say.sing || say.text !== text) {
     speech.stop();
-    Object.assign(say, { text, last: text, acc: 0, t0: now(), doneT: -1, alpha: 1, prio: 3, sing: true, pend: null });
+    Object.assign(say, { text, last: text, acc: 0, t0: now(), doneT: -1, alpha: 1, prio: 3, sing: true, pend: null, hold: false });
   }
   say.speaking = true;
   say.shown = syl.slice(0, si + 1).join('').length;
 }
-function sayStop() { say.text = ''; say.alpha = 0; say.prio = 0; say.pend = null; speech.stop(); }
+function sayStop() { say.text = ''; say.alpha = 0; say.prio = 0; say.pend = null; say.hold = false; speech.stop(); }
 function sayTick(dt, t) {
   world.voice = Math.max(0, world.voice - dt * 7);
   if (S.kind !== 'hal') { if (say.text) sayStop(); return; }
@@ -2110,7 +2142,8 @@ function sayTick(dt, t) {
     }
     if (say.shown >= say.text.length) say.doneT = t;
   } else {
-    if (say.speaking) say.doneT = t;
+    if (say.hold && !(evmOn() && evm.q === 1)) say.hold = false;
+    if (say.speaking || say.hold) say.doneT = t;
     const k = (t - say.doneT - (say.speaking ? 0.5 : 1.5 + say.text.length * 0.045)) / 0.6;
     say.alpha = 1 - clamp(k, 0, 1);
     if (k >= 1) { say.text = ''; say.prio = 0; }
@@ -2437,6 +2470,38 @@ panel.addEventListener('click', (e) => {
   if (b.id === 'bTxt') copyAscii();
   if (b.id === 'bBlk') evmReturnAll(now());
 });
+// ЭВМ: кнопки «Да» / «Нет» под вопросом линзы про песню; это не холст - блоки и отключение не задевают
+const askEl = $('#ask');
+let askTop = '';
+$('#askY').addEventListener('click', () => evmAnswer(true));
+$('#askN').addEventListener('click', () => evmAnswer(false));
+const askOver = (l, r, t, b) => {   // прямоугольник (CSS px) задевает блок памяти?
+  for (let x = l; x <= r; x += 5) for (let y = t; y <= b; y += 5) if (evmHit(x, y) >= 0) return true;
+  return false;
+};
+function askTick() {
+  const on = evmOn() && evm.q === 1;
+  if (askEl.hidden === on) askEl.hidden = !on;
+  if (!on) return;
+  // место: по центру под подписью; на телефоне там нижняя стойка - тогда по краям экрана, сбоку от неё; иначе над подписью
+  const e = eyes[0], capOn = say.text && say.alpha > 0.01;
+  const yb = capOn ? VH - cap.y0 * ch / dpr : e ? e.y + e.s * 0.665 : VH * 0.8, yt = capOn ? yb - cap.h * ch / dpr : yb;
+  const key = [VW, VH, Math.round(yb), Math.round(yt), e ? Math.round(e.x + e.y * 7 + e.s * 31) : 0].join('|');
+  if (key === askTop) return;
+  askTop = key;
+  askEl.classList.remove('split');
+  const h = askEl.offsetHeight, w = askEl.offsetWidth, sw = 84, m = 8;   // sw, m - ширина кнопки и поле по краям
+  const under = Math.max(8, Math.min(yb + 12, VH - h - 10)), above = Math.max(8, yt - h - 12);
+  const mid = (y) => !askOver(VW / 2 - w / 2, VW / 2 + w / 2, y, y + h);
+  let split = false, y = under;
+  if (!mid(under)) {
+    if (!askOver(m, m + sw, under, under + h) && !askOver(VW - m - sw, VW - m, under, under + h)) split = true;
+    else if (mid(above)) y = above;
+    else split = true;
+  }
+  askEl.classList.toggle('split', split);
+  askEl.style.top = Math.round(y) + 'px';
+}
 den.addEventListener('input', () => { S.density = +den.value; save(); needResize = true; updateUI(); });
 glw.addEventListener('input', () => { S.glow = +glw.value; save(); updateUI(); });
 
@@ -2470,8 +2535,10 @@ cv.addEventListener('pointerdown', (e) => {
     if (S.sound && !sound.on) toggleSound();
     return;
   }
+  if (t - evm.clickT < 0.3) return;   // сразу после касания блока или кнопки ответа - не тычок в линзу
   if (e.pointerType !== 'mouse') {
-    if (t - ptr.downT < 0.32 && Math.hypot(e.clientX - ptr.downX, e.clientY - ptr.downY) < 40) { rupture(t); ptr.downT = -99; return; }
+    // двойное касание - отключение; касание сразу после касания блока памяти не в счёт
+    if (t - ptr.downT < 0.32 && t - evm.clickT > 0.6 && Math.hypot(e.clientX - ptr.downX, e.clientY - ptr.downY) < 40) { rupture(t); ptr.downT = -99; return; }
     ptr.downT = t; ptr.downX = e.clientX; ptr.downY = e.clientY;
   }
   if (!panel.hidden && coarse) togglePanel(false);
@@ -2573,6 +2640,7 @@ function frame(ms) {
     sayTick(dt, t);
     sound.update(world);
     render(t);
+    askTick();
     if (wantShot) {
       wantShot = false;
       cv.toBlob((b) => { if (b) { download(b, `glaz-${stamp()}.png`); toast('Снимок сохранён'); } }, 'image/png');
@@ -2606,7 +2674,7 @@ setHint();
 setTimeout(() => { hintEl.style.opacity = '0'; }, 7000);
 window.__glaz = { S, world, eyes: () => eyes, atlas: () => atlas, glyphsets: GLYPHSETS,
   rebuildAtlas: () => { atlasKey = ''; buildAtlas(); }, poke, rupture, wake, perf, cam, sound, asciiText, setOpt, say, sayLine, speech, HAL, cap,
-  evm, evmToggle, evmReturnAll, evmHit, evmGeom,
+  evm, evmToggle, evmReturnAll, evmHit, evmGeom, evmAnswer,
   // отладка: материалы сцены в столбце под экранной координатой x (сверху вниз)
   probeCol: (xCss) => {
     const c = clamp(Math.floor(xCss * dpr / cw), 0, cols - 1), px = new Uint8Array(rows * 4);
