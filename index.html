@@ -57,11 +57,17 @@
   #ask{position:fixed;left:50%;top:70%;transform:translateX(-50%);display:flex;gap:14px;z-index:4;animation:askIn .5s ease-out;pointer-events:none}
   #ask[hidden]{display:none}
   #ask.split{left:8px;right:8px;transform:none;justify-content:space-between}
-  #ask.split button{min-width:84px;padding:10px 12px}
-  #ask button{appearance:none;min-width:104px;min-height:48px;padding:10px 22px;border:1px solid var(--b);border-radius:999px;
-    background:rgba(0,0,0,.8);color:var(--a);font:inherit;font-size:15px;letter-spacing:.08em;cursor:pointer;
-    touch-action:manipulation;box-shadow:0 0 14px rgba(0,0,0,.7);pointer-events:auto}
-  #ask button:hover,#ask button:focus-visible{background:var(--b);color:#000;outline:none}
+  /* кнопки ответа - как пункты в терминале: [ ДА ], шрифт и свечение подписи, выделение заливкой цвета палитры */
+  #ask button{appearance:none;min-width:104px;min-height:48px;padding:12px 14px;border:0;border-radius:0;
+    background:rgba(0,0,0,.55);color:var(--a);font:bold 15px/1 Consolas,'DejaVu Sans Mono',Menlo,'Liberation Mono','Courier New',monospace;
+    letter-spacing:.12em;text-transform:uppercase;white-space:nowrap;text-shadow:0 0 7px var(--b),0 0 2px #000;cursor:pointer;
+    touch-action:manipulation;pointer-events:auto}
+  #ask button::before{content:'[ ';color:var(--b)}
+  #ask button::after{content:' ]';color:var(--b)}
+  #ask.split button{width:84px;min-width:0;padding:12px 0;font-size:14px;letter-spacing:.04em}
+  #ask button:hover,#ask button:focus-visible,#ask button:active{background:var(--b);color:#000;text-shadow:none;outline:none}
+  #ask button:hover::before,#ask button:hover::after,#ask button:focus-visible::before,#ask button:focus-visible::after,
+  #ask button:active::before,#ask button:active::after{color:#000}
   @keyframes askIn{from{opacity:0}to{opacity:1}}
   @media (max-width:640px){
     #panel{left:8px;right:8px;width:auto;top:auto;bottom:8px;max-height:64vh}
@@ -77,7 +83,7 @@
 <button id="menu" aria-label="Настройки" aria-expanded="false" aria-controls="panel">⚙</button>
 <aside id="panel" role="dialog" aria-label="Настройки" hidden></aside>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="ask" role="group" aria-label="Ответ линзе" hidden><button type="button" id="askY">Да</button><button type="button" id="askN">Нет</button></div>
+<div id="ask" role="group" aria-label="Ответ линзе" hidden><button type="button" id="askY" aria-label="Да">Да</button><button type="button" id="askN" aria-label="Нет">Нет</button></div>
 <noscript><p style="position:fixed;inset:40% 0 auto;text-align:center">Нужен JavaScript.</p></noscript>
 
 <script>
