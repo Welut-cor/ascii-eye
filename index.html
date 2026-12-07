@@ -2071,29 +2071,56 @@ document.addEventListener('visibilitychange', () => {
 const say = { text: '', shown: 0, acc: 0, t0: -99, doneT: -1, alpha: 0, prio: 0, speaking: false, last: '', hold: false,
   next: 0, lastPoke: -99, lastRage: -99, lastGone: -99, had: false, hadT: 0, pend: null, faceSaid: false };
 const speech = {
-  ok: typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined', voice: null, cur: null,
+  ok: typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined', voice: null, cur: null, unlocked: false, timer: 0,
   pick() {
     const vs = speechSynthesis.getVoices().filter((v) => /^ru([-_]|$)/i.test(v.lang));
     this.voice = vs.find((v) => /dmitr|pavel|maxim|yuri|male/i.test(v.name)) || vs[0] || null;
+  },
+  // телефоны дают говорить только после касания: первая фраза должна прозвучать прямо в его обработчике,
+  // иначе все следующие, сказанные по таймеру, молча глушатся. Здесь она пустая и беззвучная.
+  unlock() {
+    if (!this.ok || this.unlocked) return;
+    try {
+      this.unlocked = true;
+      if (!this.voice) this.pick();
+      if (speechSynthesis.paused) speechSynthesis.resume();
+      const u = new SpeechSynthesisUtterance(' ');
+      u.volume = 0; u.lang = 'ru-RU';
+      speechSynthesis.speak(u);
+    } catch (e) { /* пусто */ }
   },
   speak(text) {
     if (!this.ok || !sound.on || !S.voice) return false;
     try {
       if (!this.voice) this.pick();
-      if (!this.voice) return false;
-      speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
-      u.voice = this.voice; u.lang = this.voice.lang; u.rate = 0.84; u.pitch = 0.5; u.volume = 0.95;
+      // русского голоса в списке может не быть (на Android список часто пуст) - тогда голос по языку выберет сам браузер
+      if (this.voice) u.voice = this.voice;
+      u.lang = this.voice ? this.voice.lang.replace('_', '-') : 'ru-RU';
+      u.rate = 0.84; u.pitch = 0.5; u.volume = 0.95;
       // граница слова: подпись не отстаёт от голоса, свечение вздрагивает
       u.onboundary = (e) => { if (this.cur === u && say.text === text) { say.shown = Math.max(say.shown, Math.min(text.length, e.charIndex || 0)); world.voice = 1; } };
-      u.onend = u.onerror = () => { if (this.cur === u) { this.cur = null; say.speaking = false; } };
-      this.cur = u; speechSynthesis.speak(u);
+      u.onend = () => { if (this.cur === u) { this.cur = null; say.speaking = false; } };
+      u.onerror = (e) => {
+        if (e && e.error === 'not-allowed') this.unlocked = false;   // браузер ещё не разрешил - разрешим на следующем касании
+        if (this.cur === u) { this.cur = null; say.speaking = false; }
+      };
+      const busy = speechSynthesis.speaking || speechSynthesis.pending;
+      speechSynthesis.cancel();
+      if (speechSynthesis.paused) speechSynthesis.resume();
+      this.cur = u;
+      clearTimeout(this.timer);
+      // Chrome на Android теряет фразу, поданную сразу после cancel(): подаём её чуть позже
+      if (busy) this.timer = setTimeout(() => { if (this.cur === u) speechSynthesis.speak(u); }, 90);
+      else speechSynthesis.speak(u);
       return true;
     } catch (e) { return false; }
   },
-  stop() { if (this.ok) { try { speechSynthesis.cancel(); } catch (e) { /* пусто */ } } this.cur = null; say.speaking = false; },
+  stop() { clearTimeout(this.timer); if (this.ok) { try { speechSynthesis.cancel(); } catch (e) { /* пусто */ } } this.cur = null; say.speaking = false; },
 };
 if (speech.ok && speechSynthesis.addEventListener) speechSynthesis.addEventListener('voiceschanged', () => speech.pick());
+// любое касание, клик или клавиша разрешают голос (на iPhone годятся только click / touchend / keydown)
+for (const n of ['touchend', 'click', 'keydown']) addEventListener(n, () => speech.unlock(), { capture: true, passive: true });
 function sayLine(list, prio = 1, sing = false) {   // sing: строка песни - только подпись, голос браузера молчит
   if (S.kind !== 'hal') return;
   if (evmOn() && evm.mute && prio < 3) return;                   // ЭВМ: без блоков памяти линза молчит
