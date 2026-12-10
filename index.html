@@ -1821,6 +1821,8 @@ const sound = {
   async set(on) {
     if (on && !this.ctx && !this.init()) { toast('Звук не поддерживается'); return; }
     if (!this.ctx) return;
+    // iPhone: без этого звук страницы (и записи голоса) молчит при переключателе «без звука»
+    if (navigator.audioSession) { try { navigator.audioSession.type = on ? 'playback' : 'auto'; } catch (e) { /* пусто */ } }
     if (on) { try { await this.ctx.resume(); } catch (e) { /* пусто */ } }
     this.on = on;
     const now = this.ctx.currentTime, g = this.master.gain;
@@ -2070,6 +2072,59 @@ document.addEventListener('visibilitychange', () => {
 // hold: подпись не гаснет, пока ждёт ответа (вопрос про песню в «ЭВМ»)
 const say = { text: '', shown: 0, acc: 0, t0: -99, doneT: -1, alpha: 0, prio: 0, speaking: false, last: '', hold: false,
   next: 0, lastPoke: -99, lastRage: -99, lastGone: -99, had: false, hadT: 0, pend: null, faceSaid: false };
+// записи голоса: реплики линзы заранее озвучены голосом Microsoft Pavel (media/golos/<хеш текста>.mp3).
+// Синтезатор телефона говорит своим голосом, часто женским; запись звучит одинаково везде.
+// Нет записи (или не загрузилась) - говорит синтезатор браузера. Имя записи - golosId(текст); изменил реплику - перезапиши её.
+const GOLOS_IDS = new Set(('cgsh9l 179yd4k jaoe5m 2gm2vd nzz2r3 1ekkrfg znzicu 724aof 3akn1e eivw7e djkj77 1nz99y2 1e6pa3z 533j7x 12kf0ev ' +
+  '1ppvtrn by979 1mck58f 14w6ei3 z1gj2d 6bd5q 15ps571 fbhmtg 1umw9yp 1m4ufgv 1q86x9f 1u1ltfm t1kqs7 1ei5z3o 12f900t 1s9oqhv 1qcns47 evdx2l ' +
+  '1dwbxac 1fd4mdn 948ztf do0wux 1j4jcup 1rcs64w lnszvl 1jz3r9z ta936a 5d7z53').split(' '));
+function golosId(s) {   // FNV-1a по знакам строки
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(36);
+}
+const golos = {
+  bufs: new Map(), src: null, out: null, an: null, data: null, text: '', t0: 0, dur: 1, tok: 0,
+  has(text) { return !!sound.ctx && GOLOS_IDS.has(golosId(text)); },
+  load(text) {
+    const id = golosId(text);
+    let p = this.bufs.get(id);
+    if (!p) {
+      p = fetch('media/golos/' + id + '.mp3')
+        .then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+        .then((a) => new Promise((ok, no) => sound.ctx.decodeAudioData(a, ok, no)));   // старый Safari понимает только колбэки
+      p.catch(() => this.bufs.delete(id));
+      this.bufs.set(id, p);
+    }
+    return p;
+  },
+  play(text, fail) {
+    this.stop();
+    const tok = this.tok;
+    this.load(text).then((b) => {
+      if (tok !== this.tok || !sound.on || say.text !== text) return;
+      const c = sound.ctx;
+      if (!this.out) {   // голос идёт через общий звук сайта: громкость, компрессор, запись ролика; без эха - как синтезатор браузера
+        this.out = c.createGain(); this.out.gain.value = 2.0;   // записи голоса браузера тише прежних (ср. -25 дБ против -20)
+        this.an = c.createAnalyser(); this.an.fftSize = 512; this.data = new Uint8Array(this.an.fftSize);
+        this.out.connect(this.an); this.an.connect(sound.master);
+      }
+      const s = c.createBufferSource(); s.buffer = b; s.connect(this.out);
+      s.onended = () => { if (this.src === s) { this.src = null; if (say.text === text) say.speaking = false; } };
+      this.src = s; this.text = text; this.t0 = c.currentTime; this.dur = Math.max(0.3, b.duration);
+      s.start();
+    }, () => { if (tok === this.tok) fail(); });
+  },
+  stop() { this.tok++; if (this.src) { try { this.src.stop(); } catch (e) { /* пусто */ } this.src = null; } },
+  // для подписи и свечения: доля сказанного (-1 - запись этой фразы не играет) и громкость сейчас
+  progress(text) { return this.src && this.text === text ? clamp((sound.ctx.currentTime - this.t0) / this.dur, 0, 1) : -1; },
+  level() {
+    if (!this.src) return 0;
+    this.an.getByteTimeDomainData(this.data);
+    let m = 0; for (let i = 0; i < this.data.length; i++) m = Math.max(m, Math.abs(this.data[i] - 128));
+    return m / 128;
+  },
+};
 const speech = {
   ok: typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined', voice: null, cur: null, unlocked: false, timer: 0,
   pick() {
@@ -2090,6 +2145,13 @@ const speech = {
     } catch (e) { /* пусто */ }
   },
   speak(text) {
+    if (!sound.on || !S.voice) return false;
+    if (!golos.has(text)) return this.synth(text);
+    this.stop();
+    golos.play(text, () => { if (say.text === text) say.speaking = this.synth(text); });
+    return true;
+  },
+  synth(text) {
     if (!this.ok || !sound.on || !S.voice) return false;
     try {
       if (!this.voice) this.pick();
@@ -2116,7 +2178,7 @@ const speech = {
       return true;
     } catch (e) { return false; }
   },
-  stop() { clearTimeout(this.timer); if (this.ok) { try { speechSynthesis.cancel(); } catch (e) { /* пусто */ } } this.cur = null; say.speaking = false; },
+  stop() { golos.stop(); clearTimeout(this.timer); if (this.ok) { try { speechSynthesis.cancel(); } catch (e) { /* пусто */ } } this.cur = null; say.speaking = false; },
 };
 if (speech.ok && speechSynthesis.addEventListener) speechSynthesis.addEventListener('voiceschanged', () => speech.pick());
 // любое касание, клик или клавиша разрешают голос (на iPhone годятся только click / touchend / keydown)
@@ -2171,12 +2233,15 @@ function sayTick(dt, t) {
     return;
   }
   if (say.speaking && t - say.t0 > 5 + say.text.length * 0.13) say.speaking = false;   // голос не сообщил о конце
+  const gp = golos.progress(say.text);   // играет запись этой фразы: подпись идёт за ней, свечение - по громкости
+  if (gp >= 0) world.voice = Math.max(world.voice, Math.min(1, golos.level() * 2.6));
   if (say.shown < say.text.length) {
-    say.acc += dt * (say.speaking ? 14 : 24);
+    say.acc += dt * (gp >= 0 ? say.text.length / golos.dur * 1.15 : say.speaking ? 14 : 24);
     while (say.acc >= 1 && say.shown < say.text.length) {
       say.acc -= 1;
       const c = say.text[say.shown++];
-      if (/[аеёиоуыэюя]/i.test(c)) world.voice = 1;
+      if (gp >= 0) { /* свечение уже задаёт запись */ }
+      else if (/[аеёиоуыэюя]/i.test(c)) world.voice = 1;
       else if (/[а-яё]/i.test(c)) world.voice = Math.max(world.voice, 0.5);
       else if (/[.,!?]/.test(c)) say.acc -= say.speaking ? 4 : 7;   // пауза на знаке
     }
@@ -2713,7 +2778,7 @@ updateUI();
 setHint();
 setTimeout(() => { hintEl.style.opacity = '0'; }, 7000);
 window.__glaz = { S, world, eyes: () => eyes, atlas: () => atlas, glyphsets: GLYPHSETS,
-  rebuildAtlas: () => { atlasKey = ''; buildAtlas(); }, poke, rupture, wake, perf, cam, sound, asciiText, setOpt, say, sayLine, speech, HAL, cap,
+  rebuildAtlas: () => { atlasKey = ''; buildAtlas(); }, poke, rupture, wake, perf, cam, sound, asciiText, setOpt, say, sayLine, speech, golos, golosId, HAL, cap,
   evm, evmToggle, evmReturnAll, evmHit, evmGeom, evmAnswer,
   // отладка: материалы сцены в столбце под экранной координатой x (сверху вниз)
   probeCol: (xCss) => {
