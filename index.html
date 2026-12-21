@@ -79,6 +79,13 @@
     #panel{left:8px;right:8px;width:auto;top:auto;bottom:8px;max-height:64vh}
     #hud{font-size:9px;left:8px;bottom:8px;white-space:pre-wrap;right:62px}
   }
+
+  #zagruzka:not([hidden]){display:grid;grid-template:100% / 100%;place-items:center;position:fixed;inset:0;overflow:hidden;background:#040102;color:#ffefe5;z-index:10000;font:bold 20px Consolas,monospace;touch-action:none}
+  #zagruzka img,#zagruzka span{grid-area:1/1}
+  #zagruzka img{position:relative;width:min(800px,158vw,176vh);height:auto;max-width:none;pointer-events:none}
+  #zagruzka img:not(.gotovo){visibility:hidden}
+  #zagruzka img.gotovo+span{visibility:hidden}
+  @media (prefers-reduced-motion:reduce){#zagruzka img{display:none}#zagruzka img.gotovo+span{visibility:visible}}
 </style>
 </head>
 <body>
@@ -91,16 +98,42 @@
 <aside id="panel" role="dialog" aria-label="Настройки" hidden></aside>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="ask" role="group" aria-label="Ответ линзе" hidden><button type="button" id="askY" aria-label="Да">Да</button><button type="button" id="askN" aria-label="Нет">Нет</button></div>
+<div id="zagruzka" role="status" aria-label="Загрузка" hidden><img alt="" width="800" height="450"><span>Загрузка…</span></div>
 <noscript><p style="position:fixed;inset:40% 0 auto;text-align:center">Нужен JavaScript.</p></noscript>
 
 <script>
 'use strict';
-(function () {
+(async function () {
 // =====================================================================
 //  ГЛАЗ · ASCII  -  WebGL2: сцена -> свечение -> символы
 // =====================================================================
 const qs = new URLSearchParams(location.search);
 const cv = document.getElementById('c');
+// Только для блокирующих ожиданий. Долгий запрос одной главы не может закрыть экран следующей.
+const zastavka = document.getElementById('zagruzka'), gif = zastavka.querySelector('img');
+gif.onload = () => gif.classList.add('gotovo');
+let zhdut = 0, pokazT = 0;
+function zagruzka(srazu = false) {
+  const pokazat = () => {
+    if (!gif.hasAttribute('src') && !matchMedia('(prefers-reduced-motion: reduce)').matches) gif.src = './media/zagruzka.gif';
+    zastavka.hidden = false;
+  };
+  if (++zhdut === 1) {
+    if (srazu) pokazat();
+    else pokazT = setTimeout(pokazat, 185);
+  }
+  let aktivno = true;
+  return () => {
+    if (!aktivno) return;
+    aktivno = false;
+    if (--zhdut === 0) { clearTimeout(pokazT); zastavka.hidden = true; }
+  };
+}
+const zhdatModul = p => p.finally(zagruzka());
+const vhodIgry = (qs.has('igra') || qs.has('dev')) && !/^#s=/.test(location.hash) && !qs.has('lite');
+const startGotov = vhodIgry ? zagruzka(true) : () => {};
+// Даём браузеру вывести первый кадр до синхронной инициализации WebGL.
+if (vhodIgry && !document.hidden) await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
 let gl = null;
 try {
   gl = cv.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false,
@@ -181,7 +214,17 @@ if (!GLYPHSETS[S.glyphs]) S.glyphs = 'ascii';
 if (S.mode !== 'swarm') S.mode = 'one';
 S.density = clamp(+S.density || DEF.density, 4, 14);
 S.glow = clamp(+S.glow, 0, 1);
-const save = () => { try { localStorage.setItem('glaz.v2', JSON.stringify(S)); } catch (e) { /* пусто */ } };
+// временные настройки (игра): vrem - прежние значения подменённых ключей; в хранилище всегда пишутся прежние
+let vrem = null;
+const save = () => { try { localStorage.setItem('glaz.v2', JSON.stringify(vrem ? Object.assign({}, S, vrem) : S)); } catch (e) { /* пусто */ } };
+// личная ссылка (#s=ключ): событие для одного зрителя, код - sobytie.js, без ключа ничего не грузится
+const EV_LINK = /^#s=/.test(location.hash);
+if (EV_LINK) { S.kind = 'eye'; S.mode = 'one'; }
+// игра «к вулкану» (igra.js): пока триггера нет - вход по адресу ?igra
+// ?dev - то же с панелью разработчика (razrab.js): переходы по этапам, ускорение, подбор времени
+const RAZR = /[?&]dev(?=&|=|$)/.test(location.search);
+const IGRA = !EV_LINK && (RAZR || /[?&]igra(?=&|=|$)/.test(location.search));
+if (IGRA) { S.kind = 'eye'; S.mode = 'one'; }
 
 // ---------------------------------------------------------------------
 //  Шейдеры
@@ -1282,6 +1325,8 @@ const world = {
   bpm: 60, beat: 0, pulse: 0, debugTarget: null,
   power: 1, down: -1, voice: 0,   // линза: общий накал, начало отключения, голос
 };
+// событие (sobytie.js): подпись вне линзы и её место, кнопки ответа, запрет тычков, наезд в зрачок, свой шаг в кадре
+const ev = { cap: false, capY: 0, ask: false, answer: null, lock: false, zoom: 1, tick: null, draw: null };
 const ptr = { x: null, y: null, tm: -99, speed: 0, inside: false, leftAt: -99, swipeT: -99, downT: -99, downX: 0, downY: 0, type: 'mouse' };
 
 // ---------------------------------------------------------------------
@@ -1397,8 +1442,8 @@ class Eye {
     // скорость цели (рад/с), сглаженная и ограниченная: скачок курсора не превращается в рывок
     if (this.pty !== undefined) {
       const a = 1 - Math.exp(-dt * 14);
-      this.vy += (clamp((ty - this.pty) / dt, -3, 3) - this.vy) * a;
-      this.vp += (clamp((tp - this.ptp) / dt, -3, 3) - this.vp) * a;
+      this.vy += (clamp((ty - this.pty) / Math.max(dt, 1e-4), -3, 3) - this.vy) * a;
+      this.vp += (clamp((tp - this.ptp) / Math.max(dt, 1e-4), -3, 3) - this.vp) * a;
     } else { this.vy = 0; this.vp = 0; }
     this.pty = ty; this.ptp = tp;
     // --- саккады, микросаккады, плавное слежение
@@ -2204,10 +2249,14 @@ function songSyl(li, si, end) {
   say.speaking = true;
   say.shown = syl.slice(0, si + 1).join('').length;
 }
+function sayText(text, hold = false, voice = false) {
+  Object.assign(say, { text, last: text, shown: 0, acc: 0, t0: now(), doneT: -1, alpha: 1, prio: 4, sing: false, hold, pend: null });
+  if (voice) say.speaking = speech.speak(text); else speech.stop();
+}
 function sayStop() { say.text = ''; say.alpha = 0; say.prio = 0; say.pend = null; say.hold = false; speech.stop(); }
 function sayTick(dt, t) {
   world.voice = Math.max(0, world.voice - dt * 7);
-  if (S.kind !== 'hal') { if (say.text) sayStop(); return; }
+  if (S.kind !== 'hal' && !ev.cap) { if (say.text) sayStop(); return; }
   if (say.pend && t >= say.pend.t) { const p = say.pend; say.pend = null; sayLine(p.list, p.prio, p.sing); }
   // сама заговаривает, замечает уход и возвращение, узнаёт лицо
   const calm = !world.asleep && world.down < 0 && world.fall < 0;
@@ -2247,7 +2296,7 @@ function sayTick(dt, t) {
     }
     if (say.shown >= say.text.length) say.doneT = t;
   } else {
-    if (say.hold && !(evmOn() && evm.q === 1)) say.hold = false;
+    if (say.hold && !(evmOn() && evm.q === 1) && !ev.cap) say.hold = false;
     if (say.speaking || say.hold) say.doneT = t;
     const k = (t - say.doneT - (say.speaking ? 0.5 : 1.5 + say.text.length * 0.045)) / 0.6;
     say.alpha = 1 - clamp(k, 0, 1);
@@ -2261,7 +2310,7 @@ function capUpdate(t) {
   const k = clamp(Math.round(13 / (cw / dpr)), 1, 4);
   const maxChars = Math.max(10, Math.floor(cols / k) - 2);
   const cur = say.shown < say.text.length || (t * 2.5) % 1 < 0.5;
-  const key = [say.text, say.shown, cur, cols, rows, cw, ch, VW, VH, S.hud, S.mode].join('|');
+  const key = [say.text, say.shown, cur, cols, rows, cw, ch, VW, VH, S.hud, S.mode, ev.capY].join('|');
   if (key === cap.key && texCap) return true;
   cap.key = key;
   const lines = [''];
@@ -2296,8 +2345,8 @@ function capUpdate(t) {
   texCap = makeTex(pw, ph, gl.R8, gl.RED, gl.UNSIGNED_BYTE, gl.NEAREST, m);
   // место: под оправой линзы, но выше нижней панели
   const hCss = hC * ch / dpr, e = eyes[0];
-  let y = !e ? VH * 0.80 : e.y + e.s * 0.665;
-  y = Math.min(y, VH - (S.hud ? (VW <= 640 ? 112 : 94) : 18) - hCss);
+  let y = ev.capY ? VH * ev.capY - hCss / 2 : !e ? VH * 0.80 : e.y + e.s * 0.665;
+  y = Math.min(y, VH - (S.hud && !ev.capY ? (VW <= 640 ? 112 : 94) : 18) - hCss);
   cap.w = wC; cap.h = hC;
   cap.x0 = Math.max(0, Math.round((W / cw - wC) / 2));
   cap.y0 = clamp(Math.floor((H - y * dpr) / ch) - hC + 1, 0, Math.max(0, rows - hC));
@@ -2398,14 +2447,14 @@ function render(t) {
   for (let i = 0; i < nE; i++) {
     const e = eyes[i], j = i * 4;
     const breath = hal ? 1 : 1 + (world.asleep ? 0.012 : 0.004) * Math.sin(t * (world.asleep ? 1.1 : 1.7) + e.seed);
-    EA[j] = (e.x + e.jx) * sx; EA[j + 1] = H - (e.y + e.jy) * sy; EA[j + 2] = e.s * breath * sx; EA[j + 3] = e.seed;
+    EA[j] = (e.x + e.jx) * sx; EA[j + 1] = H - (e.y + e.jy) * sy; EA[j + 2] = e.s * breath * sx * ev.zoom; EA[j + 3] = e.seed;
     EB[j] = e.yaw; EB[j + 1] = e.pitch; EB[j + 2] = e.open; EB[j + 3] = e.pupil;
     EC[j] = hal ? e.ring : e.slit; EC[j + 1] = world.rage; EC[j + 2] = hal ? e.shut : e.squint; EC[j + 3] = hal ? e.gear : e.widen;
     // линза: вместо сердцебиения - медленное «дыхание» накала и голос
     const glowP = hal ? clamp(0.35 * (0.5 + 0.5 * Math.sin(t * (world.asleep ? 0.9 : 1.6) + (nE > 1 ? e.seed : 0))) + world.voice, 0, 1) : world.pulse;
-    ED[j] = glowP; ED[j + 1] = hal ? world.voice : world.sleepy; ED[j + 2] = world.rage * 0.5; ED[j + 3] = clamp(e.s * sx / (cw * 70), 0.3, 1);
+    ED[j] = glowP; ED[j + 1] = hal ? world.voice : world.sleepy; ED[j + 2] = world.rage * 0.5; ED[j + 3] = clamp(e.s * sx * ev.zoom / (cw * 70), 0.3, 1);
   }
-  const capOn = hal && capUpdate(t);
+  const capOn = (hal || ev.cap) && capUpdate(t);
   gl.bindVertexArray(vao);
   // 1) сцена
   let u = P.scene.u;
@@ -2419,6 +2468,8 @@ function render(t) {
   const eg = evmGeom();
   gl.uniform4f(u.uRig, hal && S.rig === 'evm' ? 1 : 0, eg.port ? 1 : 0, eg.x0, eg.len); gl.uniform1fv(u.uBlk, evm.pos);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+  // событие дорисовывает в сцену своё (персонаж): та же сетка знаков, те же два слоя
+  if (ev.draw) ev.draw(gl, { t, cw, ch, cols, rows, W, H, VW, VH, sub: atlas.sub });
   // 2) свечение
   const glowOn = S.glow > 0.001;
   if (glowOn) {
@@ -2528,6 +2579,26 @@ function setOpt(k, v) {
   if (k === 'glyphs') { atlasKey = ''; buildAtlas(); }
   updateUI();
 }
+// временные настройки: применяются сразу, но в хранилище не попадают; vernut() ставит прежние
+function primenit(nab) {
+  const pal = 'palette' in nab && nab.palette !== S.palette, gl_ = 'glyphs' in nab && nab.glyphs !== S.glyphs;
+  const den = 'density' in nab && nab.density !== S.density;
+  Object.assign(S, nab);
+  if (pal) applyPalette();
+  if (gl_) { atlasKey = ''; buildAtlas(); }
+  if (den || gl_) needResize = true;
+  updateUI();
+}
+function vremenno(nab) {
+  if (!vrem) vrem = {};
+  for (const k of Object.keys(nab)) if (!(k in vrem)) vrem[k] = S[k];
+  primenit(nab);
+}
+function vernut() {
+  if (!vrem) return;
+  const v = vrem; vrem = null;
+  primenit(v); save();
+}
 function setHint() {
   hintEl.textContent = S.kind === 'hal' && S.rig === 'evm'
     ? (coarse ? 'Касание блока памяти - вынуть или вернуть, касание линзы - тревога, двойное - отключение. ⚙ - настройки.'
@@ -2563,7 +2634,7 @@ function togglePanel(force) {
 }
 function toggleSound() { sound.set(!sound.on).then(() => { S.sound = sound.on; save(); updateUI(); if (!sound.on) speech.stop(); toast(sound.on ? 'Звук включён' : 'Звук выключен'); }); }
 menuBtn.addEventListener('click', () => togglePanel());
-sndBtn.addEventListener('click', toggleSound);   // звук - отдельной кнопкой рядом с настройками
+sndBtn.addEventListener('click', toggleSound);   // звук - отдельной кнопкой: она остаётся на экране и в событии, где панель скрыта
 panel.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.id === 'pclose') return togglePanel(false);
@@ -2578,14 +2649,14 @@ panel.addEventListener('click', (e) => {
 // ЭВМ: кнопки «Да» / «Нет» под вопросом линзы про песню; это не холст - блоки и отключение не задевают
 const askEl = $('#ask');
 let askTop = '';
-$('#askY').addEventListener('click', () => evmAnswer(true));
-$('#askN').addEventListener('click', () => evmAnswer(false));
+$('#askY').addEventListener('click', () => (ev.ask ? ev.answer && ev.answer(true) : evmAnswer(true)));
+$('#askN').addEventListener('click', () => (ev.ask ? ev.answer && ev.answer(false) : evmAnswer(false)));
 const askOver = (l, r, t, b) => {   // прямоугольник (CSS px) задевает блок памяти?
   for (let x = l; x <= r; x += 5) for (let y = t; y <= b; y += 5) if (evmHit(x, y) >= 0) return true;
   return false;
 };
 function askTick() {
-  const on = evmOn() && evm.q === 1;
+  const on = ev.ask || (evmOn() && evm.q === 1);
   if (askEl.hidden === on) askEl.hidden = !on;
   if (!on) return;
   // место: по центру под подписью; на телефоне там нижняя стойка - тогда по краям экрана, сбоку от неё; иначе над подписью
@@ -2611,7 +2682,9 @@ den.addEventListener('input', () => { S.density = +den.value; save(); needResize
 glw.addEventListener('input', () => { S.glow = +glw.value; save(); updateUI(); });
 
 // --- указатель
-const now = () => performance.now() / 1000;
+// часы страницы: обычно идут вровень со временем браузера; панель разработчика может ускорить их или остановить
+const chasy = { mnoz: 1, sdvig: 0, prev: 0 };
+const now = () => performance.now() / 1000 + chasy.sdvig;
 function onMove(e) {
   const t = now(), dtm = Math.max(0.004, t - ptr.tm);
   if (ptr.x != null && t - ptr.tm < 0.25) {
@@ -2631,6 +2704,7 @@ function onMove(e) {
 addEventListener('pointermove', onMove, { passive: true });
 cv.addEventListener('pointerdown', (e) => {
   onMove(e); ptr.speed = 0;
+  if (ev.lock) return;
   const t = now();
   // ЭВМ: клик по блоку памяти вынимает или возвращает его - это не тычок в линзу
   const blk = evmOn() ? evmHit(e.clientX, e.clientY) : -1;
@@ -2650,7 +2724,7 @@ cv.addEventListener('pointerdown', (e) => {
   poke(t);
   if (S.sound && !sound.on) toggleSound();
 });
-cv.addEventListener('dblclick', () => { if (now() - evm.clickT > 0.6) rupture(now()); });   // двойной клик по блоку - не отключение
+cv.addEventListener('dblclick', () => { if (!ev.lock && now() - evm.clickT > 0.6) rupture(now()); });   // двойной клик по блоку - не отключение
 const ptrGone = () => { if (ptr.inside) { ptr.inside = false; ptr.leftAt = now(); } };
 document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) ptrGone(); });
 addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') ptrGone(); });
@@ -2658,6 +2732,7 @@ addEventListener('pointercancel', ptrGone);
 addEventListener('blur', ptrGone);
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (ev.lock && e.code !== 'KeyF') return;
   const t = now();
   activity(t);
   switch (e.code) {
@@ -2731,15 +2806,19 @@ let running = true, lastT = now(), errors = 0;
 function frame(ms) {
   if (!running) return;
   requestAnimationFrame(frame);
-  const t = ms / 1000;
+  if (chasy.mnoz !== 1) chasy.sdvig += Math.min(0.1, Math.max(0, ms / 1000 - chasy.prev)) * (chasy.mnoz - 1);
+  chasy.prev = ms / 1000;
+  const t = ms / 1000 + chasy.sdvig;
   let dt = t - lastT; lastT = t;
-  if (dt > 0.25 || dt <= 0) dt = 1 / 60;
+  if (!chasy.mnoz) dt = 0;
+  else if (dt > 0.25 || dt <= 0) dt = 1 / 60;
   try {
     perfTick(dt, t);
     if (needResize) doResize();
     updateWorld(dt, t);
     evmTick(dt);
     camUpdate(t);
+    if (ev.tick) ev.tick(dt, t);
     const tg = targetPoint(t);
     for (const e of eyes) e.update(dt, t, tg);
     sayTick(dt, t);
@@ -2780,6 +2859,7 @@ setTimeout(() => { hintEl.style.opacity = '0'; }, 7000);
 window.__glaz = { S, world, eyes: () => eyes, atlas: () => atlas, glyphsets: GLYPHSETS,
   rebuildAtlas: () => { atlasKey = ''; buildAtlas(); }, poke, rupture, wake, perf, cam, sound, asciiText, setOpt, say, sayLine, speech, golos, golosId, HAL, cap,
   evm, evmToggle, evmReturnAll, evmHit, evmGeom, evmAnswer,
+  ev, camTarget, sayText, sayStop, toast, now, zagruzka, zhdatModul, startGotov, view: () => ({ VW, VH }), vremenno, vernut, chasy,
   // отладка: материалы сцены в столбце под экранной координатой x (сверху вниз)
   probeCol: (xCss) => {
     const c = clamp(Math.floor(xCss * dpr / cw), 0, cols - 1), px = new Uint8Array(rows * 4);
@@ -2791,6 +2871,15 @@ window.__glaz = { S, world, eyes: () => eyes, atlas: () => atlas, glyphsets: GLY
     return out;
   } };
 requestAnimationFrame(frame);
+function otkryt(p) {
+  // Передаём заставку сцене. Там она снимается перед приглашением или в первом готовом кадре.
+  p.then(m => m.start(window.__glaz)).catch(err => {
+    startGotov(); console.warn('игра:', err); toast('Не удалось открыть игру. Обнови страницу.');
+  });
+}
+if (RAZR) otkryt(import('./razrab.js'));
+else if (EV_LINK) import('./sobytie.js').then((m) => m.start(window.__glaz)).catch((err) => console.warn('событие:', err));
+else if (IGRA) otkryt(import('./igra.js'));
 })();
 </script>
 </body>
