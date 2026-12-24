@@ -1,5 +1,7 @@
-import { RIS_BASH, sKartami } from './bashnya.js';
+import { RIS_BASH, sKartami, KARTY_BASH } from './bashnya.js';
 import { ISKRA } from './iskra.js';
+import { sozdatMuzyku } from './muzyka.js';
+import { NADPIS, sozdatKamen } from './kamen.js';
 // Игра «к вулкану» - первый этап. Огонёк бежит к вулкану, глаз сайта с башни ищет его пятном света
 // и бьёт ударной волной; камни заслоняют от волны, трава прячет от взгляда (но горит, если бежать по ней в рост). Грузится из index.html по адресу ?igra.
 // Мир рисуется в сетку знаков сайта через хук ev.draw: свой шейдер пишет в те же два слоя сцены, что и глаз,
@@ -61,6 +63,18 @@ export const NASTR = {
   vkKamPred: 0.9,      // сколько сыплется крошка перед камнем, с
   vkKamSkor: 1.3,      // скорость камня
   vkVozr: 1.7,         // от гибели до нового огонька на отметке, с
+  // глава IV, спуск по ветру (veter.js)
+  veTyaga: 0.42,       // какой силы порыв подхватывает огонёк (0..1)
+  veShag: 228,         // скорость по склону
+  veLet: 317,          // скорость полёта вперёд с нажатием
+  veGrav: 196,         // тяжесть в полёте
+  // глава V, те, кто не дошёл (ugli-pravila.js)
+  // бег, камни, взгляд и волна - те же, что на равнине
+  ugBegun: 0.62,       // скорость зажжённого огня (высот экрана в секунду)
+  ugRost: 0.14,        // как быстро отрастает отданное пламя на бегу (доля в секунду)
+  ugRostKam: 0.36,     // то же за камнем
+  ugDolgo: 4.6,        // сколько горит ярче тебя отданное полное пламя, с
+  ugOtdat: 0.42,       // сколько надо пригибаться к углям, чтобы отдать пламя, с
 };
 // участки пути: у каждого своё правило. x0 - откуда начинать, если перейти сюда из панели разработчика
 export const UCH = [
@@ -141,20 +155,23 @@ function sozdatTravu() {
 }
 export const PAUT = ['Паутина', 'Паук', 'Побег'];   // этап 2: уровни pautina.js (для панели)
 export const VULK = ['Вулкан', 'Горло', 'Извержение'];   // этап 3: места vulkan.js (для панели)
-export const SHESTVIE = ['Шествие мёртвых', 'Ладони', 'У ворот'];
-export const VETER = ['Спуск по ветру', 'Встречный ветер', 'Две струи'];
+export const NEDOSHLI = ['Те, кто не дошёл', 'Второй разрыв', 'У башни', 'Сторожа'];
+export const VETER = ['Спуск по ветру', 'Встречный ветер', 'Две струи', 'Нырок', 'Обломок'];
+export const LESTNICA = ['Лестница', 'Середина', 'Верх'];   // глава VI: места lestnica.js (для панели)
+export const BOJ = ['Орган', 'Клавиши', 'Взгляд', 'Цепи', 'Пепел и ветер', 'Дезинтеграция', 'Пролом'];   // глава VII: места boj.js (для панели)
+export const VERSHINA = ['Подъём', 'Вид на путь', 'Злодей', 'Выбор', 'Желание', 'Полёт', 'Титры'];   // вершина - черновик: места vershina.js (для панели)
 const MAXK = 12, MAXI = 14;
 // вид на время игры (решение пользователя 16.12): «Кровь», все знаки Брайлем, почти самый мелкий знак (4 - самый),
 // остальное - как по умолчанию у сайта. Настройки посетителя не затираются и возвращаются при выходе.
 export const VID = { palette: 'krov', glyphs: 'brail', density: 4.5, glow: 0.35, glitch: true, crt: false };
 
 // рельеф - та же формула, что в шейдере (gH)
-const gH = (x) => 0.028 * Math.sin(1.1 * x + 0.3) + 0.016 * Math.sin(2.9 * x + 1.7) + 0.007 * Math.sin(7.3 * x);
-const kamenGeo = (r, k = 1) => ({ cx: r[0], cy: gH(r[0]) - 0.2 * r[2], rx: r[1] * k, ry: 1.2 * r[2] * k });
+export const gH = (x) => 0.028 * Math.sin(1.1 * x + 0.3) + 0.016 * Math.sin(2.9 * x + 1.7) + 0.007 * Math.sin(7.3 * x);
+export const kamenGeo = (r, k = 1, gH_ = gH) => ({ cx: r[0], cy: gH_(r[0]) - 0.2 * r[2], rx: r[1] * k, ry: 1.2 * r[2] * k });
 // точка внутри камня или камень стоит между ней и глазом
-function skryta(px, py, ex, ey) {
-  for (const r of KAMNI) {
-    const g = kamenGeo(r, 0.96);
+export function skryta(px, py, ex, ey, kamni = KAMNI, gH_ = gH) {
+  for (const r of kamni) {
+    const g = kamenGeo(r, 0.96, gH_);
     const ax = (px - g.cx) / g.rx, ay = (py - g.cy) / g.ry;
     const C = ax * ax + ay * ay - 1;
     if (C < 0) return true;
@@ -173,11 +190,23 @@ function skryta(px, py, ex, ey) {
 // башня (в размерах глаза eyeS): ярусов, полуширина низа и верхнего яруса, на сколько ниже центра глаза верх площадки.
 // Низ оправы глаза - 0.66 размера, остальное до площадки - пустое место (там потом будет герой).
 export const BASH = { yarusy: 6, niz: 0.68, vershina: 0.30, verh: 1.25 };
+export const UNIF = ['uBash', 'uCell', 'uRes', 'uTime', 'uK', 'uSub', 'uNR', 'uCam', 'uEye', 'uR', 'uFire', 'uDust', 'uSpot', 'uWave', 'uStage', 'uLvl', 'uKadr', 'uTr', 'uTrO', 'uIsk', 'uNI', 'uNol', 'uNad'];
 export const VS = `#version 300 es
 void main(){
   vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }`;
+// Помеченные куски (//<имя ... //>) глава V заменяет своими: поле у неё рисует этот же шейдер.
+// Вставка - строка или функция от прежнего куска.
+export const sVstavkami = (vst) => {
+  const zhdut = new Set(Object.keys(vst));
+  const s = FS.replace(/\/\/<(\w+)\n([\s\S]*?)\/\/>\n/g, (vse, im, bylo) => {
+    if (!zhdut.delete(im)) return bylo;
+    return (typeof vst[im] === 'function' ? vst[im](bylo) : vst[im]) + '\n';
+  });
+  if (zhdut.size) throw new Error('нет метки в шейдере равнины: ' + [...zhdut]);
+  return s;
+};
 const FS = `#version 300 es
 precision highp float;
 precision highp int;
@@ -199,6 +228,7 @@ uniform vec4 uSpot;     // пятно: x, y, радиус, сила
 uniform vec4 uWave;     // волна: радиус (px), сила, замах 0..1, 0
 uniform vec3 uStage;    // проявление, путь, темнота пещеры
 uniform vec4 uLvl;      // x пещеры; место глаза на башне: y (px, y вверх), x (px), размер (px)
+uniform vec2 uNad;      // камень с надписью: x, яркость строк
 uniform vec4 uKadr;     // показ башни вблизи: во сколько раз ближе, сдвиг (px), проявление башни: 0 - обычное, > 0 - снизу, < 0 - сверху
 // Один выход на оба слоя: под две цели вывода ANGLE собирает шейдер второй раз, уже на первом кадре и с остановкой
 // браузера секунд на десять (замер 17.12). Слои упакованы по 8 бит, раскладывает их маленький шейдер RAZBOR.
@@ -206,13 +236,16 @@ layout(location = 0) out uvec4 oP;
 vec4 o0, o1;
 
 ${ISKRA}
+${NADPIS}
 ${RIS_BASH}
 float hash11(float p){ p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
 float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float vn(float x){ float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(hash11(i), hash11(i + 1.0), f); }
 float vn2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash12(i), hash12(i + vec2(1, 0)), f.x), mix(hash12(i + vec2(0, 1)), hash12(i + vec2(1, 1)), f.x), f.y); }
+//<zemlya
 float gH(float x){ return 0.028 * sin(1.1 * x + 0.3) + 0.016 * sin(2.9 * x + 1.7) + 0.007 * sin(7.3 * x); }
+//>
 vec2 strokeV(float th, float k){ return k * vec2(cos(2.0 * th), sin(2.0 * th)); }
 float sdSeg(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h); }
 
@@ -274,6 +307,8 @@ bool occl(vec2 p, vec2 e){
 // cv - яркость краски отдельно от формы (< 0 - обычно, по lum): тонкий стебель иначе рассыпается в точки или тускнеет
 struct Smp { float lum; float tint; float glow; float heat; vec2 dir; float al; float cv; };
 
+//<obyavl
+//>
 Smp smp(vec2 fp){
   vec2 cellId = floor(fp / uCell);
   fp = fp / uKadr.x + uKadr.yz;      // камера ближе: дальше всё считается как обычно, тонкие линии остаются в одну клетку
@@ -288,6 +323,9 @@ Smp smp(vec2 fp){
   float front = landOn * (1.0 - step(ps.x / vw, revL * 1.25 - 0.17 + 0.10 * hash12(cellId)));
   float yW = p.y;
 
+//<mas
+  float mas = 1.0;
+//>
   // --- небо
   float lum = 0.012 + 0.035 * clamp(1.0 - ps.y / vh, 0.0, 1.0);
   float tint = 0.35, glow = 0.0, heat = 0.0;
@@ -295,16 +333,17 @@ Smp smp(vec2 fp){
   bool solid = false, surf = false, dal = true;   // dal - даль: по ней виден луч глаза
   vec2 E = uCam + uEye.xy / uK;
   {
-    vec2 q = ps + vec2(uCam.x * 0.02, 0.0);
+    vec2 q = ps / mas + vec2(uCam.x * 0.02, 0.0);
     vec2 sc = floor(q / 0.045);
     float hs = hash12(sc);
     if (hs > 0.90 && ps.y > 0.25){
       vec2 sp = (sc + 0.5 + 0.6 * (vec2(hash12(sc + 1.3), hash12(sc + 2.7)) - 0.5)) * 0.045;
       float tw = 0.55 + 0.45 * sin(uTime * (0.8 + 2.5 * hs) + hs * 40.0);
-      float st = (1.0 - smoothstep(aa * 0.3, aa * 0.9, length(q - sp))) * tw * revT;
+      float st = (1.0 - smoothstep(aa / mas * 0.3, aa / mas * 0.9, length(q - sp))) * tw * revT;
       lum = max(lum, st * (0.25 + 0.5 * (hs - 0.9) * 10.0)); if (st > 0.05) tint = 0.6;
     }
   }
+//<gory
   // --- дальние горы
   {
     float mx = ps.x + uCam.x * 0.10;
@@ -312,6 +351,7 @@ Smp smp(vec2 fp){
     if (yW < mt && landOn > 0.5){ lum = 0.05 + 0.025 * vn2(vec2(mx, yW) * 30.0); tint = 0.12; solid = true;
       if (mt - yW < aa * 0.9) lum = 0.15; }
   }
+//>
   // --- башня под глазом. Одна карта с воротами главы V, здесь основание скрыто туманом.
   //     Положение площадки задаёт uLvl.yzw, от покачивания глаза оно не зависит.
   float holeA = 1.0, cv = -1.0, cvL = 0.0;
@@ -321,6 +361,7 @@ Smp smp(vec2 fp){
     float hole = uEye.w;
     vec2 bs = vec2(uLvl.z, uLvl.y) / uK;    // место глаза на башне (без покачивания)
     float bS = uLvl.w / uK;
+//<bashnya
     float baseY = -0.01 - uCam.y;           // основание за ближними холмами
     float topT = bs.y - bS * ${BASH.verh.toFixed(3)};       // верх площадки
     float len = max(topT - baseY, 0.01);
@@ -331,7 +372,7 @@ Smp smp(vec2 fp){
     float d = (ps.y-baseY)/len;
     float reveal = uKadr.w>0. ? uKadr.w-d : (uKadr.w<0. ? -uKadr.w : revT)-(1.-d);
     if(reveal>=0. && ps.y>baseY && bp.y>=-2320.){
-      vec4 b = bashnya(bp,aa*.5/unit,hash12(floor(fp / max(aa*uK*.5,1.))),0.,0.);
+      vec4 b = bashnya(bp,aa*.5/unit,hash12(floor(fp / max(aa*uK*.5,1.))),0.,0.,0.);
       if (b.w>0.) {
         float rise=smoothstep(.0,.11,d);
         lum=mix(lum,b.x+.12*uWave.z,rise*b.w);
@@ -345,6 +386,7 @@ Smp smp(vec2 fp){
       float fog=min(1.,(wisps*.66+.7*(1.-smoothstep(.0,.33,d)))*f*(1.-smoothstep(270.,913.,abs(bp.x))));
       lum=mix(lum,.35,fog);tint=mix(tint,.41,fog);
     }
+//>
     // оправа вокруг глаза (когтей больше нет: глаз парит над площадкой)
     vec2 qe = (ps - es) / eS * vec2(0.80, 1.35);
     float dE = length(qe);
@@ -363,6 +405,7 @@ Smp smp(vec2 fp){
     }
     holeA = smoothstep(hole * 0.97, hole * 1.03, dE);
   }
+//<vulkan
   // --- вулкан на горизонте: растёт по мере пути
   {
     float vx = vw * (vh > vw ? 0.42 : 0.54);          // между огоньком и башней, башня - за его склоном
@@ -400,6 +443,8 @@ Smp smp(vec2 fp){
       }
     }
   }
+//>
+//<holmy
   // --- ближние холмы
   {
     float hx = ps.x + uCam.x * 0.45;
@@ -407,11 +452,15 @@ Smp smp(vec2 fp){
     if (yW < ht && landOn > 0.5){ lum = 0.075 + 0.05 * step(0.82, hash12(floor(vec2(hx, yW) * 120.0))); tint = 0.14; solid = true; dir = vec2(0.0); heat = 0.0; glow = 0.0;
       if (ht - yW < aa * 0.9){ lum = 0.24; } }
   }
+//>
+//<tverd
+  bool tverd = true;
+//>
   // --- земля, пещера, подножие вулкана, камни (мир)
   if (landOn > 0.5){
     float gy = gH(p.x);
     float sg = p.y - gy;
-    if (sg < 0.0){
+    if (sg < 0.0 && tverd){
       float dep = -sg;
       lum = (0.085 + 0.07 * step(0.78, hash12(floor(p * vec2(110.0, 140.0)))) + 0.03 * vn2(p * 25.0)) * mix(1.0, 0.45, smoothstep(0.03, 0.30, dep));
       tint = 0.18; heat = 0.0; glow = 0.0; dir = vec2(0.0); solid = true; dal = false;
@@ -427,6 +476,7 @@ Smp smp(vec2 fp){
         lum = 0.40; dir = strokeV(atan(sl), 1.0); surf = true;
       }
     }
+//<peshera
     // пещера: внутри темно, глубоко внутри тлеет
     float dm = sdMouth(p);
     if (dm < 0.0 && p.y > gy - 0.005){
@@ -443,11 +493,14 @@ Smp smp(vec2 fp){
       if (wt - p.y < aa * 1.3){ float sl = (wallTop(p.x + 0.01) - wallTop(p.x - 0.01)) / 0.02; lum = 0.42; dir = strokeV(atan(sl), 1.0); surf = true; }
       if (dm < aa * 1.2){ lum = 0.40; vec2 m = (p - vec2(uLvl.x + 0.06, gH(uLvl.x))) / vec2(0.095, 0.135); dir = strokeV(atan(m.y, m.x) + 0.5 * PI, 0.9); surf = true; }
     }
+//>
   }
   // огонёк - за камнями: камень, за которым он прячется, закрывает его
   vec2 F = vec2(uFire.x, uFire.y);
   float fb = uFire.z, cr = uFire.w;
   float fh = mix(0.078, 0.036, cr), fw = mix(0.026, 0.032, cr);
+//<razmer
+//>
   float flameD = 1.0;
   vec4 og = vec4(0.);
   if (fb > 0.001 && landOn > 0.5){
@@ -458,6 +511,8 @@ Smp smp(vec2 fp){
       lum = og.x * fb; tint = og.y; heat = og.z * fb; glow = og.w * fb; dir = vec2(0.0); solid = false; surf = false; dal = false;
     }
   }
+//<ogni
+//>
   if (landOn > 0.5){
     for (int i = 0; i < uNR; i++){
       float d = sdRock(p, i);
@@ -470,6 +525,10 @@ Smp smp(vec2 fp){
           float h = 0.004;
           vec2 g = vec2(sdRock(p + vec2(h, 0.0), i) - d, sdRock(p + vec2(0.0, h), i) - d);
           lum = 0.46; dir = strokeV(atan(g.x, -g.y), 1.0); surf = true;
+        }
+        else if (abs(r.x - uNad.x) < 0.001){
+          float b = nadpis(vec2((p.x - r.x) / r.y, yy), uTime);
+          if (b > 0.0){ lum = 0.96; cvL = 0.96; cv = b * uNad.y; heat = 0.85; tint = 0.6; glow = 0.30 * b * uNad.y; }
         }
       }
     }
@@ -596,14 +655,15 @@ Smp smp(vec2 fp){
   // пепел: к вулкану гуще
   for (int l = 0; l < 2; l++){
     float fl = float(l);
-    vec2 q = ps + vec2(uCam.x * (0.25 + 0.5 * fl) + uTime * (0.018 + 0.022 * fl) + 0.02 * sin(uTime * 0.6 + ps.y * 7.0), uTime * (0.030 + 0.024 * fl));
+    vec2 q = ps / mas + vec2(uCam.x * (0.25 + 0.5 * fl) + uTime * (0.018 + 0.022 * fl) + 0.02 * sin(uTime * 0.6 + ps.y * 7.0), uTime * (0.030 + 0.024 * fl));
     vec2 ac = floor(q / 0.085);
     float ha = hash12(ac + 17.0 * fl + 3.0);
     if (ha > 1.0 - mix(0.05, 0.22, prog) * revL){
       vec2 ap = (ac + 0.15 + 0.7 * vec2(hash12(ac + 5.1), hash12(ac + 8.7))) * 0.085;
-      if (length(q - ap) < aa * (0.45 + 0.25 * fl) && flameD > 0.0){ lum = max(lum, 0.30 + 0.20 * fl); heat = max(heat, step(0.97, fract(ha * 91.7)) * 0.9); dir = vec2(0.0); }
+      if (length(q - ap) < aa / mas * (0.45 + 0.25 * fl) && flameD > 0.0){ lum = max(lum, 0.30 + 0.20 * fl); heat = max(heat, step(0.97, fract(ha * 91.7)) * 0.9); dir = vec2(0.0); }
     }
   }
+//<pered
   // передний план: тёмные бугры и стебли у самого низа кадра, бегут быстрее земли
   {
     float G0 = -uCam.y;                                  // высота земли в кадре
@@ -632,9 +692,12 @@ Smp smp(vec2 fp){
       if (steb || krom){ lum = 0.96; cvL = 0.96; cv = steb ? mix(0.03, 0.13, uS * uS) : 0.09; }
     }
   }
+//>
   // строка проявления ландшафта
   if (front > 0.5 && rev < 0.999){ lum = max(lum, 0.7); tint = 1.0; glow = 0.4; }
 
+//<konec
+//>
   // Уходит свет равнины, но не сам герой.
   if (dark > 0.0){
     lum = mix(lum, og.x, dark); glow = mix(glow, og.w, dark);
@@ -780,12 +843,12 @@ export function progret(gl) {
     if (S.oshibka || gl.isContextLost()) return false;
     if (par && !(gl.getProgramParameter(mir.p, par.COMPLETION_STATUS_KHR) && gl.getProgramParameter(raz.p, par.COMPLETION_STATUS_KHR))) return false;
     try { proverit(mir); proverit(raz); } catch (e) { S.oshibka = String(e && e.message || e); return false; }
-    for (const n of ['uBash', 'uCell', 'uRes', 'uTime', 'uK', 'uSub', 'uNR', 'uCam', 'uEye', 'uR', 'uFire', 'uDust', 'uSpot', 'uWave', 'uStage', 'uLvl', 'uKadr', 'uTr', 'uTrO', 'uIsk', 'uNI', 'uNol']) S.u[n] = gl.getUniformLocation(mir.p, n);
+    for (const n of UNIF) S.u[n] = gl.getUniformLocation(mir.p, n);
     S.uP = gl.getUniformLocation(raz.p, 'uP');
     return (S.gotov = true);
   };
   gl.canvas.addEventListener('webglcontextrestored', () => { sborka = null; }, { once: true });   // видеокарту отбирали - собрать заново
-  return (sborka = sKartami(gl,S,{uBash:'bashnya'}));
+  return (sborka = sKartami(gl,S,KARTY_BASH));
 }
 
 // ---------------------------------------------------------------------
@@ -800,6 +863,7 @@ const gauss = () => { let s = 0; for (let i = 0; i < 4; i++) s += Math.random();
 
 // iz.sobytie - игра идёт сразу после пролога события: без приглашения, глаз уже на башне, мир проявляется из темноты
 export async function start(G, iz = {}) {
+  window.__igra?.vyhod?.();      // запустили второй раз - прежняя игра закрывается вместе с музыкой и клавишами
   const { ev, world, sound } = G;
   const q = new URLSearchParams(location.search);
   for (const k of Object.keys(NASTR)) if (q.has(k) && Number.isFinite(parseFloat(q.get(k)))) NASTR[k] = parseFloat(q.get(k));
@@ -821,6 +885,12 @@ export async function start(G, iz = {}) {
     eye0: null, oshibka: '',
   };
   window.__igra = { st, NASTR, KAMNI, TRV, UCH, RITM_X, gH, skryta, opt, OKNO: 0.80 };
+
+  // музыка и громкость. Создаётся раньше обработчиков ввода: касание ползунков не должно доставаться огоньку
+  const muz = sozdatMuzyku(G, st, { ritmX: RITM_X, konecX: caveX, opt, bezVhoda: () => opt.uch > 0 || opt.put > 0, scena: () => etap?.gotov ? etap.scena : null, kartin: () => lestnica.m?.KARTINY.length });
+  window.__igra.muz = muz;
+  // камни с посланием: тоже раньше обработчиков ввода - касание камня не должно становиться бегом
+  const kam = window.__igra.kam = sozdatKamen();
 
   // --- раскладка: масштаб мира, где глаз, где земля
   const raskl = () => {
@@ -925,7 +995,7 @@ export async function start(G, iz = {}) {
   };
   const kd = (e) => onKey(e, true), ku = (e) => onKey(e, false);
   const pd = (e) => {
-    if (st.faza !== 'igra' || e.target.closest('#ask,#snd,#razrab,button')) return;
+    if (!['igra', 'vhod'].includes(st.faza) || e.target.closest('#ask,#snd,#razrab,button')) return;      // палец, поставленный в конце входа, тоже считается
     st.vvod.kas.set(e.pointerId, e.clientX > R.VW * 0.5 ? 'prav' : 'lev');
   };
   const pu = (e) => st.vvod.kas.delete(e.pointerId);
@@ -934,6 +1004,16 @@ export async function start(G, iz = {}) {
   addEventListener('keydown', kd, true); addEventListener('keyup', ku, true);
   addEventListener('pointerdown', pd, true); addEventListener('pointerup', pu, true); addEventListener('pointercancel', pu, true);
   addEventListener('contextmenu', cm, true); addEventListener('blur', blur);
+  // что игрок держит прямо сейчас: новая глава принимает это на стыке, даже если грузилась и палец за это время сменился
+  const derzhu = { kl: new Set(), pal: new Map() };
+  const DS = [['keydown', (e) => derzhu.kl.add(e.code)], ['keyup', (e) => derzhu.kl.delete(e.code)], ['pointerdown', (e) => { if (!e.target.closest('#ask,#snd,#razrab,#zagruzka,button')) derzhu.pal.set(e.pointerId, [e.clientX, e.clientY]); }],
+    ['pointermove', (e) => { if (derzhu.pal.has(e.pointerId)) derzhu.pal.set(e.pointerId, [e.clientX, e.clientY]); }], ['pointerup', (e) => derzhu.pal.delete(e.pointerId)], ['pointercancel', (e) => derzhu.pal.delete(e.pointerId)],
+    ['blur', (e) => { if (e.target === window) { derzhu.kl.clear(); derzhu.pal.clear(); } }]];
+  for (const [n, f] of DS) addEventListener(n, f, true);
+  // видеокарту отбирали: пока шейдеры собираются заново, игра стоит, а не идёт вслепую
+  const holst = document.getElementById('c'), vernuli = () => { st.mirGotov = false; if (etap) etap.gotov = false; };
+  holst?.addEventListener('webglcontextrestored', vernuli);
+  let zhiva = true;
   const css = document.createElement('style');
   css.textContent = '.igra #hud,.igra #menu,.igra #panel,.igra #hint,.igra #rec{display:none!important}.igra canvas{cursor:default;touch-action:none}.igra #snd{right:12px}.igra #ask button:not(:hover,:focus-visible,:active){background:rgba(6,1,2,.90)}.igra{user-select:none;-webkit-user-select:none}';
   document.head.appendChild(css);
@@ -965,7 +1045,7 @@ export async function start(G, iz = {}) {
       etap.scena.draw(gl, I);
       if (etap.ozhidaet) { etap.ozhidaet(); etap.ozhidaet = null; G.startGotov(); }
       const sled = etap.modul.sled;
-      if (sled?.m) sled.m.progret(gl).proveren();
+      if (sled?.m) etap.sledGotov = sled.m.progret(gl).proveren();
       // При прямом входе через панель сначала собираем выбранную сцену, потом равнину для повтора.
       if (!st.mirGotov) st.mirGotov = progret(gl).proveren();
       return;
@@ -974,7 +1054,7 @@ export async function start(G, iz = {}) {
     if (pautina.m && (st.faza === 'peshera' || st.faza === 'igra')) pautina.m.progret(gl).proveren();
     if (st.mirGotov || prog_.oshibka) skrytZastavku();
     else if (st.faza === 'vhod' && !gotovMir) gotovMir = G.zagruzka();
-    if (prog_.oshibka) { st.oshibka = prog_.oshibka; console.warn('игра:', prog_.oshibka); ev.draw = null; return; }
+    if (prog_.oshibka) { sbojMira(prog_.oshibka); return; }
     if (st.rev <= 0.0005) return;
     if (!prog_ || !prog_.gotov) return;
     const cel = gl.getParameter(gl.FRAMEBUFFER_BINDING);
@@ -1004,6 +1084,7 @@ export async function start(G, iz = {}) {
     st.iskry.forEach((k, i) => { IA[i * 4] = k.x; IA[i * 4 + 1] = k.y; IA[i * 4 + 2] = Math.max(0, 1 - k.t / k.T) * k.yark; });
     gl.uniform4fv(u.uIsk, IA); gl.uniform1i(u.uNI, st.iskry.length); gl.uniform1i(u.uNol, 0);
     const o = st.ogon;
+    gl.uniform2f(u.uNad, KAMNI[0][0], uKamnya() ? 1 : 0.78);
     gl.uniform4f(u.uFire, o.x, gH(o.x), o.zhiv || st.faza === 'peshera' ? o.yark : 0, o.prisev);
     gl.uniform4f(u.uDust, o.smertX, o.smertY, o.zhiv ? -1 : I.t - o.smertT, 0);
     const g = st.glaz;
@@ -1068,6 +1149,16 @@ export async function start(G, iz = {}) {
     st.iskry = st.iskry.filter((k) => k.t < k.T);
   };
 
+  // первый камень - с посланием (kamen.js)
+  const uKamnya = () => st.faza === 'igra' && st.ogon.zhiv && Math.abs(st.ogon.x - KAMNI[0][0]) < 0.19;
+  const kamen = () => {
+    if (etap) return etap.gotov && etap.scena.kamen ? etap.scena.kamen() : null;
+    const [x, w, h] = KAMNI[0];
+    if (st.faza !== 'igra' || x < st.camX - w || x > st.camX + R.vw + w) return null;
+    const e = naEkran(x, gH(x));
+    return { k: 'ravnina', x: e.x, y: e.y, w: 2 * w * R.k, h: h * R.k, ryadom: uKamnya(), stoit: !idetSejchas() };
+  };
+  const idetSejchas = () => ['ArrowRight', 'KeyD', 'ArrowLeft', 'KeyA'].some((c) => kl.has(c)) || [...st.vvod.kas.values()].includes('prav');
   const kamKonec = () => caveX + 0.34 - R.vw * (R.port ? 0.62 : 0.60);
   // подсказка нового правила - когда оно понадобилось, по одному разу
   const uchastok = (x = st.ogon.x) => { let n = 0; UCH.forEach((u, i) => { if (x >= u.x0) n = i; }); return n; };
@@ -1125,6 +1216,8 @@ export async function start(G, iz = {}) {
     // по ритму - с первого камня цепочки у вулкана (решение пользователя 17.12), до него глаз ищет
     const ritm = o.x >= RITM_X - 0.02;
     // дошёл до него - глаз сразу замахивается: дальше от камня к камню между ударами
+    // пересёк черту под замахом или волной - это и есть первый удар ритма: второго без отдыха не будет
+    if (ritm && o.zhiv && (g.rezhim === 'zamah' || g.rezhim === 'udar')) g.ritmNachat = true;
     if (ritm && o.zhiv && !g.ritmNachat && (g.rezhim === 'poisk' || g.rezhim === 'otdyh')) {
       g.ritmNachat = true;
       g.rezhim = 'zamah'; g.t = 0; g.zamahD = poPuti(NASTR.zamah, NASTR.zamahKonec); zv.zamah(g.zamahD);
@@ -1173,7 +1266,8 @@ export async function start(G, iz = {}) {
         g.rezhim = 'zamah'; g.t = 0; g.na = 0; g.zamahD = poPuti(NASTR.zamah, NASTR.zamahKonec); zv.zamah(g.zamahD);
       }
     } else if (g.rezhim === 'zamah') {
-      cel = o.zhiv && !g.naPozhar ? o.x : g.naPozhar ? g.cel : g.sx;
+      // сквозь камень не видит: спрятался - смотрит туда, где видел последний раз
+      cel = g.naPozhar ? g.cel : o.zhiv ? (g.vidit ? o.x : g.verX) : g.sx;
       rage = clamp(g.t / g.zamahD, 0, 1);
       svet = 1;
       if (g.t >= g.zamahD) {
@@ -1222,8 +1316,12 @@ export async function start(G, iz = {}) {
   };
 
   // Вход в главу: модуль -> шейдер -> первый кадр -> управление.
-  const shestvie = { im: 'shestvie', k: 'shestvie', sboj: 'Шествие не загрузилось.', ot: PAUT.length + VULK.length + VETER.length };
-  const veter = { im: 'veter', k: 'veter', sboj: 'Спуск не загрузился.', ot: PAUT.length + VULK.length, sled: shestvie };
+  // Вершина - черновик: из боя на неё ведёт только ?vershina в адресе, обычная игра кончается вопросом после пролома
+  const vershina = { im: 'vershina', k: 'versh', sboj: 'Вершина не загрузилась.', ot: PAUT.length + VULK.length + VETER.length + NEDOSHLI.length + LESTNICA.length + BOJ.length };
+  const boj = { im: 'boj', k: 'boj', sboj: 'Зал с органом не загрузился.', ot: PAUT.length + VULK.length + VETER.length + NEDOSHLI.length + LESTNICA.length, sled: q.has('vershina') ? vershina : null };
+  const lestnica = { im: 'lestnica', k: 'lestnica', sboj: 'Лестница не загрузилась.', ot: PAUT.length + VULK.length + VETER.length + NEDOSHLI.length, sled: boj };
+  const ugli = { im: 'ugli', k: 'ugli', sboj: 'Поле не загрузилось.', ot: PAUT.length + VULK.length + VETER.length, sled: lestnica };
+  const veter = { im: 'veter', k: 'veter', sboj: 'Спуск не загрузился.', ot: PAUT.length + VULK.length, sled: ugli };
   const vulkan = { im: 'vulkan', k: 'vulk', sboj: 'Вулкан не загрузился.', ot: PAUT.length, sled: veter };
   const pautina = { im: 'pautina', k: 'paut', sboj: 'Пещера не загрузилась.', ot: 0, sled: vulkan };
   let gotovMir = null;
@@ -1231,12 +1329,13 @@ export async function start(G, iz = {}) {
   const temno = new Float32Array(4);
   let etap = null;
   const ubrat = () => { G.sayStop(); ev.cap = false; podpisDo = -1; };
-  const zagruzit = (modul) => {
-    // Один запрос и для фоновой подготовки, и для фактического перехода.
+  const zagruzit = (modul, srochno = false) => {
+    // Один запрос и для фоновой подготовки, и для фактического перехода. Сорвался - пробуем снова, но не каждый кадр.
     if (!modul.zapros) {
+      if (!srochno && performance.now() < (modul.zhdat || 0)) return Promise.resolve(null);
       const suffix = modul.povtor ? '?retry=' + modul.povtor : '';
       modul.zapros = import('./' + modul.im + '.js' + suffix).then(
-        (m) => (modul.m = m), (e) => { modul.oshibka = e; return null; });
+        (m) => (modul.m = m), (e) => { modul.oshibka = e; modul.povtor = (modul.povtor || 0) + 1; modul.zhdat = performance.now() + 2500; modul.zapros = null; return null; });
     }
     return modul.zapros;
   };
@@ -1263,29 +1362,37 @@ export async function start(G, iz = {}) {
       kEtapu(e.n);
     });
   };
+  let sbojM = false;
+  const sbojMira = (err) => {
+    if (sbojM) return; sbojM = true; st.oshibka = String(err); console.warn('игра:', err);
+    const text = 'Равнина не загрузилась.';
+    podpis(text, 0, 0.5); btns('Повторить', 'Выйти');
+    otvet(text).then((da) => { if (!da) return vyhod(); G.sayStop(); podpisDo = -1; st.oshibka = ''; sborka = null; sbojM = false; });
+  };
   const konecEtapa = () => {
     if (etap.modul.sled) return kEtapu(etap.modul.sled.ot, true);
-    const text = 'Ты у башни. Сыграть ещё раз?';
+    const text = etap.modul === vershina ? 'Конец. Сыграть ещё раз?' : 'Над тобой - вершина. Сыграть ещё раз?';
     podpis(text, 0, R.port ? 0.86 : 0.88); btns('Ещё раз', 'Выйти');
     otvet(text).then((y) => y ? zanovo() : vyhod());
   };
   const kEtapu = async (n, perehod = false) => {
-    const modul = n < vulkan.ot ? pautina : n < veter.ot ? vulkan : n < shestvie.ot ? veter : shestvie;
+    const modul = n < vulkan.ot ? pautina : n < veter.ot ? vulkan : n < ugli.ot ? veter : n < lestnica.ot ? ugli : n < boj.ot ? lestnica : n < vershina.ot ? boj : vershina;
     const uroven = n - modul.ot;
     if (etap?.modul === modul && etap.gotov) { etap.scena.naUroven(uroven); return; }
     const krater = perehod && modul === veter ? etap.scena.krater() : null;
-    const sklon = perehod && modul === shestvie ? {sh:etap.sh,vid:etap.scena.vid,...etap.scena.D.o} : null;
+    const sklon = perehod && modul === ugli ? {sh:etap.sh,vid:etap.scena.vid,...etap.scena.D.o} : null;
     const pred = perehod ? (etap?.sh ?? prog_) : null;
+    if (etap?.modul === ugli && etap.scena) st.ogney = etap.scena.D.og.length;      // сколько огней зажёг: столько их видно с вершины
     snyatEtap(); ubrat(); ev.lock = true;
     const e = { modul, n, pred, ozhidaet: G.zagruzka(), gotov: false };
     etap = e;
     st.faza = modul.im; st.oshibka = ''; kl.clear(); st.vvod.kas.clear(); st.iskry = [];
     if (modul.sled) zagruzit(modul.sled);
-    const m = modul.m || await zagruzit(modul);
+    const m = modul.m || await zagruzit(modul, true) || await zagruzit(modul, true);
     if (etap !== e) return;   // за время загрузки уже выбрали другой участок
     if (!m) return sbojEtapa(e, modul.oshibka);
     try {
-      e.scena = window.__igra[modul.k] = m.sozdat(G, { N: NASTR, opt, zv, uroven, perehod, krater, sklon, podpis, ubrat, konec: konecEtapa });
+      e.scena = window.__igra[modul.k] = m.sozdat(G, { N: NASTR, opt, zv, muz, uroven, perehod, derzhu: perehod ? () => ({ kl: [...derzhu.kl], pal: [...derzhu.pal].map(([i, p]) => [i, ...p]) }) : null, krater, sklon, ogney: st.ogney, sledGotov: () => !!e.sledGotov, podpis, ubrat, konec: konecEtapa });
     } catch (err) { sbojEtapa(e, err); }
   };
   const finShag = (dt, t) => {
@@ -1391,7 +1498,10 @@ export async function start(G, iz = {}) {
     st.faza = 'igra'; st.rev = 1; rodit(G.now(), 0.1);
   };
   const vyhod = () => {
+    if (!zhiva) return; zhiva = false;
+    for (const [n, f] of DS) removeEventListener(n, f, true); holst?.removeEventListener('webglcontextrestored', vernuli); css.remove();
     st.faza = 'vyhod'; snyatEtap(); skrytZastavku();
+    muz.stop(); kam.stop();
     ev.tick = null; ev.draw = null; ev.lock = false; ev.cap = false; ev.capY = 0; ev.ask = false; ev.answer = null;
     G.sayStop(); world.debugTarget = null; world.rage = 0;
     if (G.vernut) G.vernut();   // настройки посетителя - обратно
@@ -1442,14 +1552,17 @@ export async function start(G, iz = {}) {
       if (podpisDo > 0 && G.now() > podpisDo) { podpisDo = -1; if (!ev.ask) { G.sayStop(); } }
       if (opt.peshera && st.mirGotov) { opt.peshera = false; window.__igra.kUchastku(UCH.length); }
       else if (st.faza === 'vhod') vhodShag(dt, t);
-      else if (st.faza === 'igra') { glazNaBashne(); igraShag(dt, t); }
+      else if (st.faza === 'igra') { glazNaBashne(); if (st.mirGotov) igraShag(dt, t); }
       else if (st.faza === 'peshera') { glazNaBashne(); finShag(dt, t); }
       else if (etap) {
         world.rage = 0; world.glitch = 0;
+        const sl = etap.modul.sled; if (sl && !sl.m && !sl.zapros) zagruzit(sl);      // подкачка следующей главы сорвалась - ещё раз
         if (etap.gotov) etap.scena.shag(dt, t);
       }
       if (st.faza !== 'priglashenie') world.glitch = Math.min(world.glitch, NASTR.sboj);
       st.prog = prog();
+      kam.shag(dt, kamen());
+      muz.shag(dt, t);
     } catch (e) { st.oshibka = String(e && e.stack || e); console.error('игра:', e); }
   };
   ev.draw = draw;
@@ -1463,10 +1576,13 @@ export async function start(G, iz = {}) {
   if (q.has('igra') && !iz.sobytie && !q.has('dev')) {
     const scena = q.get('scena');
     if (scena === 'bashnya') { opt.srazu = true; opt.sobytie = true; }
-    if (scena === 'shestvie' || scena === 'vorota') {
+    if (scena === 'ugli' || scena === 'vorota' || scena === 'storozha') {
       opt.srazu = true;
-      opt.uch = UCH.length + 1 + shestvie.ot + (scena === 'vorota' ? 2 : 0);
+      opt.uch = UCH.length + 1 + ugli.ot + (scena === 'vorota' ? 2 : scena === 'storozha' ? 3 : 0);
     }
+    if (scena === 'lestnica') { opt.srazu = true; opt.uch = UCH.length + 1 + lestnica.ot; }
+    if (scena === 'boj') { opt.srazu = true; opt.uch = UCH.length + 1 + boj.ot; }
+    if (scena === 'vershina') { opt.srazu = true; opt.uch = UCH.length + 1 + vershina.ot; }
     if (scena === 'peshera') { opt.srazu = true; opt.peshera = true; }
     if (scena === 'shchel' || scena === 'izverzhenie' || scena === 'veter') {
       opt.srazu = true;
@@ -1478,7 +1594,7 @@ export async function start(G, iz = {}) {
   // --- приглашение
   if (!opt.srazu) {
     G.startGotov();
-    await new Promise((r) => setTimeout(r, 1800));
+    await new Promise((r) => setTimeout(r, 1800)); if (!zhiva) return;
     const text = 'Сыграем? Беги к вулкану. Я буду смотреть.';
     podpis(text, 0, 0.84); btns('Да', 'Нет');
     const da = await otvet(text);

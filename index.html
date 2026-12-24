@@ -1822,6 +1822,7 @@ function camUpdate(t) {
 // ---------------------------------------------------------------------
 const sound = {
   ctx: null, on: false,
+  gul: 1, serdce: 1, ur: 1,   // игра (muzyka.js): гул и сердце уступают музыке, ur - громкость звуков
   init() {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return false;
@@ -1834,7 +1835,7 @@ const sound = {
     this.noise = c.createBuffer(1, len, c.sampleRate);
     const nd = this.noise.getChannelData(0); for (let i = 0; i < len; i++) nd[i] = Math.random() * 2 - 1;
     this.verb = c.createConvolver(); this.verb.buffer = this.impulse(2.8);
-    const vg = c.createGain(); vg.gain.value = 0.35; this.verb.connect(vg); vg.connect(this.master);
+    const vg = c.createGain(); vg.gain.value = 0.35; this.verb.connect(vg); vg.connect(this.master); this.ehoG = vg;
     this.droneF = c.createBiquadFilter(); this.droneF.type = 'lowpass'; this.droneF.frequency.value = 220; this.droneF.Q.value = 3;
     this.droneG = c.createGain(); this.droneG.gain.value = 0.15;
     for (const [f, type, g] of [[55, 'sawtooth', 0.32], [55.4, 'sawtooth', 0.32], [27.5, 'sine', 0.8], [82.6, 'triangle', 0.1]]) {
@@ -1871,13 +1872,14 @@ const sound = {
     if (on) { try { await this.ctx.resume(); } catch (e) { /* пусто */ } }
     this.on = on;
     const now = this.ctx.currentTime, g = this.master.gain;
-    g.cancelScheduledValues(now); g.setTargetAtTime(on ? 0.75 : 0, now, 0.25);
+    g.cancelScheduledValues(now); g.setTargetAtTime(on ? 0.75 * this.ur : 0, now, 0.25);
   },
+  gromko(ur) { this.ur = ur; if (this.on) this.master.gain.setTargetAtTime(0.75 * ur, this.ctx.currentTime, 0.05); },
   update(w) {
     if (!this.on) return;
     const now = this.ctx.currentTime;
     this.droneF.frequency.setTargetAtTime(Math.max(60, 190 + 700 * w.rage - 90 * w.sleepy), now, 0.2);
-    this.droneG.gain.setTargetAtTime(0.15 + 0.1 * w.rage - 0.06 * w.sleepy, now, 0.4);
+    this.droneG.gain.setTargetAtTime((0.15 + 0.1 * w.rage - 0.06 * w.sleepy) * this.gul, now, 0.4);
     this.roarG.gain.setTargetAtTime(Math.pow(w.rage, 1.6) * 0.32, now, 0.12);
     const sv = S.kind === 'hal' && S.rig === 'mech' ? clamp((w.servo || 0) / 2.2, 0, 1) : 0;   // шестерни есть только в «Механике»: у ЭВМ привод не жужжит
     this.servoO.frequency.setTargetAtTime(95 + 210 * sv, now, 0.05);
@@ -1897,7 +1899,8 @@ const sound = {
     o.start(t0); o.stop(t0 + 0.3);
   },
   beat(vol, period) {
-    if (!this.on) return;
+    vol *= this.serdce;
+    if (!this.on || vol < 0.01) return;
     const t0 = this.ctx.currentTime + 0.01;
     this.thump(t0, vol); this.thump(t0 + Math.min(0.3, period * 0.3), vol * 0.6);
   },

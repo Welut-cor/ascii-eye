@@ -30,6 +30,11 @@ const POLZ = [
   ['vkPuzyr', 'Вулкан: пузырь зреет', 0.5, 2.5, 0.05], ['vkStruya', 'Вулкан: струя бьёт', 1, 5, 0.1], ['vkVys', 'Вулкан: высота струи', 0.5, 1, 0.02],
   ['vkPod', 'Вулкан: подъём', 0.2, 0.8, 0.02], ['vkPad', 'Вулкан: падение', 0.1, 0.6, 0.02], ['vkBok', 'Вулкан: вбок', 0.3, 1, 0.02], ['vkUskor', 'Вулкан: разгон вбок', 1, 8, 0.1],
   ['vkKamen', 'Камни: как часто', 1, 6, 0.1], ['vkKamPred', 'Камни: крошка до удара', 0.3, 2, 0.05],
+  ['veTyaga', 'IV: порог тяги порыва', 0.2, 0.8, 0.01], ['veShag', 'IV: шаг по склону', 120, 360, 4],
+  ['veLet', 'IV: полёт вперёд', 200, 450, 5], ['veGrav', 'IV: тяжесть в полёте', 100, 360, 4],
+  ['ugBegun', 'V: скорость зажжённых', 0.4, 0.9, 0.01], ['ugDolgo', 'V: сила отданного, с', 1.5, 9, 0.1],
+  ['ugRost', 'V: рост пламени на бегу', 0.05, 0.4, 0.01], ['ugRostKam', 'V: рост за камнем', 0.1, 0.8, 0.01],
+  ['ugOtdat', 'V: отдать пламя, с', 0.15, 1, 0.01],
 ];
 const CSS = `
 #razrab{box-sizing:border-box;position:fixed;left:8px;top:8px;z-index:20;width:286px;max-height:calc(100vh - 16px);overflow:auto;
@@ -64,7 +69,10 @@ export async function start(G) {
     ...IG.PAUT.map((im, i) => ({ k: 'pautina' + i, im, uch: IG.UCH.length + 1 + i })),
     ...IG.VULK.map((im, i) => ({ k: 'vulkan' + i, im, uch: IG.UCH.length + 1 + IG.PAUT.length + i })),
     ...IG.VETER.map((im, i) => ({ k: 'veter' + i, im, uch: IG.UCH.length + 1 + IG.PAUT.length + IG.VULK.length + i })),
-    ...IG.SHESTVIE.map((im, i) => ({ k: 'shestvie' + i, im, uch: IG.UCH.length + 1 + IG.PAUT.length + IG.VULK.length + IG.VETER.length + i }))];
+    ...IG.NEDOSHLI.map((im, i) => ({ k: 'ugli' + i, im, uch: IG.UCH.length + 1 + IG.PAUT.length + IG.VULK.length + IG.VETER.length + i })),
+    ...IG.LESTNICA.map((im, i) => ({ k: 'lestnica' + i, im, uch: IG.UCH.length + 1 + IG.PAUT.length + IG.VULK.length + IG.VETER.length + IG.NEDOSHLI.length + i })),
+    ...IG.BOJ.map((im, i) => ({ k: 'boj' + i, im, uch: IG.UCH.length + 1 + IG.PAUT.length + IG.VULK.length + IG.VETER.length + IG.NEDOSHLI.length + IG.LESTNICA.length + i })),
+    ...IG.VERSHINA.map((im, i) => ({ k: 'vershina' + i, im, uch: IG.UCH.length + 1 + IG.PAUT.length + IG.VULK.length + IG.VETER.length + IG.NEDOSHLI.length + IG.LESTNICA.length + IG.BOJ.length + i }))];
 
   const el = (teg, cls, text) => { const e = document.createElement(teg); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   document.head.appendChild(el('style', '', CSS));
@@ -77,7 +85,7 @@ export async function start(G) {
 
   // --- этапы
   const I = () => window.__igra;
-  const vIgre = () => !!(I() && I().st && ['igra', 'peshera', 'konec', 'pautina', 'vulkan', 'veter', 'shestvie'].includes(I().st.faza));
+  const vIgre = () => !!(I() && I().st && ['igra', 'peshera', 'konec', 'pautina', 'vulkan', 'veter', 'ugli', 'lestnica', 'boj', 'vershina'].includes(I().st.faza));
   const adres = (k) => { const u = new URL(location.href); u.searchParams.set('dev', ''); u.searchParams.delete('igra'); u.searchParams.set('etap', k); return u.href.replace('dev=&', 'dev&').replace(/dev=$/, 'dev'); };
   const idti = (e) => {
     if (e.klyuch && !estKlyuch) return;
@@ -87,7 +95,10 @@ export async function start(G) {
   const tekushij = () => {
     if (vIgre() && I().st.faza === 'pautina') return 'pautina' + (I().paut ? I().paut.st.uroven : 0);
     if (vIgre() && I().st.faza === 'vulkan') return 'vulkan' + (I().vulk ? I().vulk.st.uroven : 0);
-    if (vIgre() && I().st.faza === 'shestvie') return 'shestvie' + (I().shestvie?.st.uroven ?? 0);
+    if (vIgre() && I().st.faza === 'ugli') return 'ugli' + (I().ugli?.st.uroven ?? 0);
+    if (vIgre() && I().st.faza === 'lestnica') return 'lestnica' + (I().lestnica?.st.uroven ?? 0);
+    if (vIgre() && I().st.faza === 'boj') return 'boj' + (I().boj?.st.uroven ?? 0);
+    if (vIgre() && I().st.faza === 'vershina') return 'vershina' + (I().versh?.st.uroven ?? 0);
     if (vIgre() && I().st.faza === 'veter') return 'veter' + (I().veter?.st.uroven ?? 0);
     if (vIgre()) return I().st.faza === 'igra' ? 'u' + I().uchastok() : 'peshera';
     if (I() && I().st) return 'bashnya';   // игра уже открыта: вход, мир проявляется
@@ -183,7 +194,7 @@ export async function start(G) {
     if (cv.width !== Math.round(W * d)) { cv.width = Math.round(W * d); }
     if (cv.height !== Math.round(H * d)) { cv.height = Math.round(H * d); }
     c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, W, H);
-    if (!ukr || !vIgre() || I().st.faza === 'pautina') return;
+    if (!ukr || !vIgre() || I().st.faza !== 'igra') return;
     for (let x = 0; x < W; x += 3) {
       const u = I().ukrytie(x);
       if (!u) continue;
