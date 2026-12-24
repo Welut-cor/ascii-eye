@@ -33,13 +33,15 @@ export const vershina = {
       if (im === 'isp' || im === 'zhel') return zvuk('snova', { gr: 1.4 });
       if (im === 'gasnet') return zvuk('pogas', { gr: 0.8, pan: 0.5 });
       const gremit = (n_, shag_, gr) => { for (let i = 0; i < n_; i++) zvuk(i % 3 ? 'kamen' : 'plita', { gr: gr * (1 - 0.5 * i / n_), n: i % 5, cherez: 0.15 + shag_ * i, pan: 0.6 * (-1) ** i }); };
-      if (['kon', 'ogni', 'vnesh'].includes(im)) return true;
+      if (im === 'ogni') return zvuk('uOgni', { gr: 0.7 });      // уважение: к обломкам сбегаются огни
+      if (['kon', 'vnesh'].includes(im)) return true;
       if (im === 'zolot') return zvuk('svet', { gr: 0.7 });
       if (im === 'rushit' && !D.vybor) return zvuk('osedaet', { gr: 0.8 });      // богатство: башня оседает в монеты
       if (im === 'rushit') { gremit(7, 0.32, 1.1); return zvuk('prolom', { gr: 1.3 }); }
       if (im === 'lavina') return zvuk('lavina', { gr: 0.55 });
       if (im === 'sypat') return zvuk('sypletsya', { gr: 0.9, pan: -0.2 });
       if (im === 'zaval') { zvuk('pogas', { gr: 1, cherez: 1.1 }); return zvuk('zavalilo', { gr: 1.15 }); }
+      if (im === 'treshch' && D.vybor === 2) { gremit(3, 0.18, 0.5); return true; }      // уважение: только первые камни, обвал через полсекунды
       if (im === 'treshch') { gremit(8, 0.33, 0.9); return zvuk('prolom', { gr: 0.6 }); }
       if (im === 'zamerlo') { for (const z of m.zvuki) zamolk(z, 0.08); return zvuk('zamer', { gr: 1.2 }); }
       if (im === 'kolco') return zvuk('stolb', { gr: 1.4 });
