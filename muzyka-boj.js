@@ -11,6 +11,9 @@ const VSTUP = 2.4, VYHOD = 14.3, VSPYH = 2.4;         // с какой секу�
 export const ZV = { stolb: [0.1, 1.5, 4], vdoh: [6.3, 1.25, 1], volna: [7.6, 1.9, 3], lyazg: [13.45, 0.8, 2], cep: [15.15, 1.5, 4], kamen: [21.35, 1.1, 5], kolca: [27.1, 3.6, 1], somk: [30.75, 1.8, 3], popal: [36.3, 0.9, 2], smeh: [38.2, 1.4, 1],
   pogas: [39.65, 2.4, 1], snova: [42.1, 1.7, 1], zubec: [43.85, 3.4, 1], vstal: [47.3, 2.8, 1], glaza: [50.15, 2.4, 1], svet: [52.6, 4.6, 1], zamer: [57.25, 2.2, 1], prolom: [59.5, 4.6, 1], plita: [64.15, 1.3, 5], vverh: [70.9, 3.0, 1] };
 const PROMEZH = 0.05;                                 // между вариантами одного звука
+// Вход в зал: орган слышен сначала издали, глухо, и открывается, пока огонёк входит (отзыв 24.12: «начинается резко очень»). 0 - вошёл, 1 - у органа
+const VHOD = 3.6, izdali = (T) => { const x = clamp(T / VHOD); return x * x * (3 - 2 * x); };
+const gromVhod = (T) => Math.pow(10, -32 * Math.pow(1 - izdali(T), 1.3) / 20), glushVhod = (T) => 260 * Math.pow(16000 / 260, izdali(T));
 
 export const boj = {
   im: 'boj',
@@ -18,7 +21,7 @@ export const boj = {
   petli: {},
   odin: ['zvuki', 'v1', 'zal', 'vyhod', 'v2', 'v3', 'v4', 'v5', 'podem'],
   sozdat(d) {
-    const { mir, k, sygrat } = d;
+    const { mir, k, sygrat, kachat } = d;
     // im - какая запись ведёт, z - её звук, t0 и p0 - по часам звука: когда и на каком месте записи, r - скорость; vroz - сколько секунд она уже врозь с боем;
     // gluho - до какого мига приглушено попаданием; sej - часы звука на прошлом шаге; zvuki - что ещё звенит
     const nol = () => ({ D: null, im: '', z: null, t0: 0, p0: 0, r: 1, gluho: 0, sej: 0, vroz: 0, zvuki: [], kolca: false, smehT: -9, bylo: {} });
@@ -75,7 +78,7 @@ export const boj = {
     };
     const mesto = (sej) => m.p0 + (sej - m.t0) * m.r;
     const nachat = (im, p, skoro) => {
-      const kogda = d.c.currentTime + 0.02, ot = Math.max(0, p + 0.02 + zapazd()), z = sygrat(im, { kuda: 'gluho', gr: GR, ot, kogda, vverh: skoro ? 0 : 0.12, hvost: 0.7 });
+      const kogda = d.c.currentTime + 0.02, ot = Math.max(0, p + 0.02 + zapazd()), z = sygrat(im, { kuda: 'gluho', gr: im === 'zal' ? GR * gromVhod(p) : GR, ot, kogda, vverh: skoro ? 0 : 0.12, hvost: 0.7 });
       if (z) Object.assign(m, { im, z, t0: kogda, p0: ot, r: 1 }); return z;
     };
 
@@ -85,6 +88,7 @@ export const boj = {
       if (m.D !== D) { zamolk(m.z, 0.05); const b = m.bylo; Object.assign(m, nol(), { D, bylo: b }); }
       // вкладку сворачивали: часы звука ушли вперёд, а бой стоял. Удары, поставленные заранее, прозвучали в тишине - ставим снова
       const proval = m.sej && sej - m.sej > 0.4; m.sej = sej; if (proval) for (const u of D.ud) if (u.h > D.t) u.zv = 0;
+      if (D.n >= 3) kachat('vershina');
       const n = nado(D);
       if (n) {
         if (m.im !== n[0] || !m.z) {
@@ -105,8 +109,9 @@ export const boj = {
         if (D.n === 4 && !m.kolca && D.t > -0.075) { if (D.t < 0.3 && !zvuk('kolca', { gr: 1.7, cherez: Math.max(0, -D.t - zapazd()) })) { /* звук выключен */ } else m.kolca = true; }
         if (D.n !== 4 || D.t < -0.2) m.kolca = false;
       }
+      const vhod = D.faza === 'zal' && m.im === 'zal' && m.z && !m.z.vse; if (vhod) k(m.z.g.gain, GR * gromVhod(D.T), 0.06);
       // попало - на треть секунды всё глохнет, как под водой; погас - глухо, пока не вспыхнет
-      k(d.u.gluho.frequency, D.faza === 'gibel' ? 700 : sej < m.gluho ? 520 : 16000, sej < m.gluho ? 0.015 : 0.09);
+      k(d.u.gluho.frequency, D.faza === 'gibel' ? 700 : sej < m.gluho ? 520 : vhod || (D.faza === 'zal' && D.T < 1) ? glushVhod(D.T) : 16000, sej < m.gluho || vhod ? 0.015 : 0.09);
       d.gul = D.faza === 'zal' && D.T > 7 && D.T < VYHOD ? 1 - 0.75 * gromko : 1 - gromko; d.serdce = 1 - gromko;
     };
     return { m, shag, sob, vyhod };
