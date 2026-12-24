@@ -4,6 +4,7 @@
 // Файл из двух частей: правила (чистый расчёт, без страницы - его проверяет _igra/proverka/pautina_raschet.mjs) и картинка.
 // Мир: a - вдоль пути (вход -> выход), c - поперёк. ПК: a вправо, c вверх; телефон: a вверх, c влево. Единица - высота экрана ПК.
 import { VS, RAZBOR } from './igra.js';
+import { stela } from './kamen.js';
 import { PUT, KAM, SUH, KOK, os as osT, nachaloP, shagP, FS_TUNNEL } from './pogonya.js';
 
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -139,6 +140,8 @@ export function shagPravil(G, D, dt, napr, N, bessmert) {
   if (o.n >= 0) { const q = otUzla(G, o.n, o.uzel, Math.min(1, o.t + 0.08)), r = otUzla(G, o.n, o.uzel, Math.max(0, o.t - 0.02)); o.hod = Math.atan2(q[1] - r[1], q[0] - r[0]); }
   else if (!G.uz[o.uzel].kamen) {
     o.stoit += dt;
+    // в режиме помощи узел не рвётся - и если вокруг всё сгорело, с него уже не уйти: нити возвращаются
+    if (bessmert && o.stoit > N.ptUzel) { for (const i of G.uz[o.uzel].sv) if (!G.nt[i].pervaya && !D.cel[i]) { D.cel[i] = true; D.gor[i] = null; } }
     if (o.stoit > N.ptUzel * (p ? 1 : 1.4) && !bessmert) {
       o.faza = 'padaet'; o.T = D.T; D.sob.push('padaet');
       for (const i of G.uz[o.uzel].sv) if (D.cel[i] && !G.nt[i].opora) { D.cel[i] = false; D.gor[i] = [D.T, o.uzel, 0.5]; }
@@ -331,9 +334,10 @@ export function progret(gl) {
 }
 
 // ---------------------------------------------------------------------
-//  ЭТАП. iz: N - настройки (NASTR игры), opt - { bessmert }, zv - звук, podpis(text, sek, y), ubrat() - убрать подпись,
+//  ЭТАП. iz: N - настройки (NASTR игры), opt - { bessmert }, zv - звук, podpis(text, sek, y), ubrat() - убрать подпись, muz - музыка,
 //  uroven - с какого начать, konec() - этап пройден
 // ---------------------------------------------------------------------
+const KAMEN = { w: 0.10, h: 0.150 };
 export function sozdat(G, iz) {
   const { world } = G, N = iz.N, zv = iz.zv;
   const coarse = matchMedia('(pointer: coarse)').matches;
@@ -344,7 +348,7 @@ export function sozdat(G, iz) {
   // камера: kA, kC - где она, KA, KC - то же, но ровно по точкам; tryas - тряска; pob - состояние побега; pv - поза паука
   let kA = 0, kPrev = 0, kRaz = 0, KA = 0, KC = 0, tryas = 0, svet = 1, pob = null, kolco = null, shagZv = 0;
   const pv = { prised: 0, letit: false, zastr: false };
-  const A0 = () => Gr.uz[Gr.vyhod].a, yakor = () => (port ? 0.62 : 0.80), predel = () => Math.max(PUT.stena - 0.50, PUT.prival - L * 0.80);
+  const A0 = () => Gr.uz[Gr.vyhod].a, yakor = () => (port ? 0.62 : Math.min(0.80, L * 0.45)), predel = () => Math.max(PUT.stena - 0.50, PUT.prival - L * 0.80);
   const vidnaVeb = () => !pob || kA < A0() + 0.12;      // паутина ещё в кадре - рисуем её, иначе туннель
   const kamShag = (dt, a) => { const cel = a - yakor(); kRaz = Math.min(1, kRaz + dt / 0.9); kA = cel + (kA - kPrev) * Math.exp(-dt * 3 * ease(kRaz)); kPrev = cel; kA = clamp(kA, 0, A0() + predel()); };
   const tryahnut = (k) => { tryas = Math.max(tryas, k); };
@@ -379,18 +383,16 @@ export function sozdat(G, iz) {
   };
 
   // --- управление
-  const kl = new Set(); let pal = null;
+  const kl = new Set(), paly = []; let pal = null;      // ведёт последний палец; подняли его - ведёт тот, что остался
   const KEYS = { ArrowRight: [1, 0], KeyD: [1, 0], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowUp: [0, 1], KeyW: [0, 1], ArrowDown: [0, -1], KeyS: [0, -1] };
   const kd = (e) => { if (!akt || !KEYS[e.code] || e.ctrlKey || e.metaKey) return; e.preventDefault(); e.stopPropagation(); kl.add(e.code); };
   const ku = (e) => { if (kl.delete(e.code)) { e.preventDefault(); e.stopPropagation(); } };
-  const pd = (e) => { if (!akt || e.target.closest('#ask,#snd,#razrab,button')) return; pal = { id: e.pointerId, x: e.clientX, y: e.clientY }; };
-  const pm = (e) => { if (pal && pal.id === e.pointerId) { pal.x = e.clientX; pal.y = e.clientY; } };
-  const pu = (e) => { if (pal && pal.id === e.pointerId) pal = null; };
-  const blur = () => { kl.clear(); pal = null; };
+  const pd = (e) => { if (!akt || e.target.closest('#ask,#snd,#razrab,button')) return; paly.push(pal = { id: e.pointerId, x: e.clientX, y: e.clientY }); };
+  const pm = (e) => { const p = paly.find((q) => q.id === e.pointerId); if (p) { p.x = e.clientX; p.y = e.clientY; } };
+  const pu = (e) => { const i = paly.findIndex((q) => q.id === e.pointerId); if (i >= 0) { paly.splice(i, 1); pal = paly.at(-1) ?? null; } };
+  const blur = () => { kl.clear(); paly.length = 0; pal = null; };
   const cm = (e) => { if (akt && !e.target.closest('#razrab')) e.preventDefault(); };
   const SL = [['keydown', kd], ['keyup', ku], ['pointerdown', pd], ['pointermove', pm], ['pointerup', pu], ['pointercancel', pu], ['contextmenu', cm]];
-  for (const [n, f] of SL) addEventListener(n, f, true);
-  addEventListener('blur', blur);
   // куда тянет игрок, в координатах мира
   const napr = () => {
     let x = 0, y = 0;
@@ -432,7 +434,7 @@ export function sozdat(G, iz) {
   const paukShag = (dt) => {
     const p = D.p; if (!p) return;
     const m = st.paukMesto || mesto(Gr, p), o = pob || st.faza === 'final' ? st.ogon || mesto(Gr, D.o) : mesto(Gr, D.o), spit = !pob && p.spit;
-    if (!pau) pau = { a: m[0], c: m[1], dir: Math.PI, m: 1, f: 0 };
+    if (!pau) pau = { a: m[0], c: m[1], dir: pob ? 0 : Math.PI, m: 1, f: 0 };
     const va = m[0] - pau.a, vc = m[1] - pau.c, sk = Math.hypot(va, vc) / Math.max(dt, 1e-3);
     pau.a = m[0]; pau.c = m[1];
     // смотрит, куда идёт; стоит - на огонёк
@@ -462,8 +464,8 @@ export function sozdat(G, iz) {
   // --- шаг этапа
   const sobytiya = () => {
     for (const s of D.sob) {
-      if (s === 'nit') { zv.tresk(1); if (st.uroven === 0 && D.shagov === 0) odin('gorit', 'Ты огонь. Нить под тобой горит.', 3.2); }
-      else if (s === 'kokon') { osvobodit(Gr.uz[D.o.uzel]); zv.ton(420, 1250, 0.7, 0.07, 'triangle'); odin('kokon', 'Внутри был огонёк. Такой же, как ты.', 3); }
+      if (s === 'nit') { zv.tresk(1); iz.muz?.sob('nit'); if (st.uroven === 0 && D.shagov === 0) odin('gorit', 'Ты огонь. Нить под тобой горит.', 3.2); }
+      else if (s === 'kokon') { osvobodit(Gr.uz[D.o.uzel]); iz.muz?.sob('kokon') || zv.ton(420, 1250, 0.7, 0.07, 'triangle'); odin('kokon', 'Внутри был огонёк. Такой же, как ты.', 3); }
       else if (s === 'prosnulsya') { zv.ton(46, 90, 0.9, 0.35, 'sawtooth'); zv.shum(0.8, 500, 120, 0.22); odin('prosn', 'Проснулся.', 2); }
       else if (s === 'pletet') odin('pletet', 'Сгоревшую нить он плетёт заново. Это медленно.', 3.2);
       else if (s === 'padaet') { zv.ton(520, 60, 1.1, 0.14, 'triangle'); zv.shum(0.9, 1400, 120, 0.10); st.padenij++; st.faza = 'gibel'; st.T = 0; const q = mesto(Gr, D.o); for (let i = 0; i < 18; i++) iskra(q[0], q[1], 0.16 * (Math.random() - 0.5), 0.16 * (Math.random() - 0.5), 0.5 + 0.8 * Math.random()); odin('upal', 'Узел прогорел. Не стой на месте.', 3); }
@@ -522,7 +524,7 @@ export function sozdat(G, iz) {
     for (const s of pob.sob) {
       if (s === 'udar') { tryahnut(0.010); zv.shum(0.16, 900, 160, 0.30); for (let i = 0; i < 14; i++) iskra(st.ogon[0] + 0.02, st.ogon[1], -0.25 * Math.random(), 0.4 * (Math.random() - 0.5), 0.3 + 0.4 * Math.random()); odin('kamen', 'Камни сбивают с ног.', 2); }
       else if (s === 'suh') { zv.vspyh(); odin('suh', 'Сухая паутина горит - он ждёт, пока прогорит.', 3); }
-      else if (s === 'kokon') { osvobodit({ a: A0() + KOK[pob.posl].s, c: KOK[pob.posl].c }); zv.ton(420, 1250, 0.7, 0.07, 'triangle'); }
+      else if (s === 'kokon') { osvobodit({ a: A0() + KOK[pob.posl].s, c: KOK[pob.posl].c }); iz.muz?.sob('kokon') || zv.ton(420, 1250, 0.7, 0.07, 'triangle'); }
       else if (s === 'prised') { zv.shum(0.45, 2400, 5200, 0.16, 'bandpass', 2); odin('pryzh', 'Уйди из круга!', 2); }
       else if (s === 'pryzhok') { zv.ton(70, 210, 0.45, 0.28, 'sawtooth'); zv.shum(0.45, 400, 1600, 0.12); }
       else if (s === 'prizeml') udarOZemlyu(a, p.c, 0.9);
@@ -533,13 +535,14 @@ export function sozdat(G, iz) {
     pob.sob.length = 0;
   };
   const pobegShag = (dt) => {
-    shagP(pob, dt, uprav(), N, !!iz.opt.bessmert);
+    // шаг около 1/180 с при любой частоте кадров (на 180 Гц погоню и принимали): иначе на 60 и 144 кадрах у паука разная сложность
+    for (let i = 0, n = Math.max(1, Math.round(dt * 180)), u = uprav(); i < n; i++) shagP(pob, dt / n, u, N, !!iz.opt.bessmert);
     const p = pob.p;
     pv.prised = p.rez === 'prised' ? clamp(p.t / N.pgPrised, 0, 1) : p.rez === 'zhdet' ? 0.6 : 0; pv.letit = p.rez === 'letit';
     st.mash = pv.letit ? 1 + 0.38 * Math.sin(Math.PI * clamp(p.t / N.pgMetka, 0, 1)) : 1;
     pobegSob();
     if (st.faza !== 'pobeg') return;
-    if (!st.opyt.vbok && st.T > 1.6) odin('vbok', coarse ? 'Веди пальцем влево и вправо.' : port ? 'Влево и вправо - уворачивайся.' : 'Вверх и вниз - уворачивайся.', 3);
+    if (!st.opyt.vbok && st.T > 1.6) odin('vbok', coarse ? (port ? 'Веди пальцем влево и вправо.' : 'Веди пальцем вверх и вниз.') : port ? 'Влево и вправо - уворачивайся.' : 'Вверх и вниз - уворачивайся.', 3);
     if (Math.random() < dt * 34) iskra(st.ogon[0], st.ogon[1], 0.10 * (Math.random() - 0.5), 0.14 * (Math.random() - 0.5), 0.4 + 0.7 * Math.random());
     shagZv -= dt; if (shagZv < 0 && p.rez === 'bezhit') { shagZv = 0.085 + 0.03 * Math.random(); zv.shum(0.05, 420, 120, 0.05 + 0.10 * clamp(1 - (pob.s - p.s) / 0.5, 0, 1)); }
   };
@@ -859,7 +862,20 @@ export function sozdat(G, iz) {
     gl.useProgram(S.raz);
     gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, S.tex); gl.uniform1i(S.uP, 7); gl.activeTexture(gl.TEXTURE0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const km = mestoKamnya();
+    if (km) {
+      const X = (a, c) => (port ? W / 2 - c + KC : a - KA) * Kd, Y = (a, c) => (port ? a - KA : c - KC + W / 2) * Kd;
+      stela(gl, I, { x: X(...km), y: Y(...km), w: KAMEN.w * Kd, h: KAMEN.h * Kd }, { t: I.t, ryadom: uKamnya(), zerno: st.uroven ? 5.2 : 7.4, krug: [X(...st.ogon), Y(...st.ogon), st.iris * Kd, 0.14 * Kd] });
+    }
     st.ms = st.ms * 0.95 + (performance.now() - n0) * 0.05;
+  };
+  // камень с посланием у входа в каждую паутину: в первой - о нитях, во второй - о пауке
+  const mestoKamnya = () => (pob || st.uroven > 1 || st.faza === 'uhod' ? null : [Gr.uz[Gr.start].a - (port ? 0.20 : 0.10), port ? -0.17 : 0.075]);
+  const uKamnya = () => !!D && D.o.uzel === Gr.start && D.o.n < 0 && D.o.faza === 'zhiv' && st.faza === 'idet';
+  const kamen = () => {
+    const m = mestoKamnya(); if (!m || !['otkryt', 'idet'].includes(st.faza)) return null;
+    const { VH } = G.view();
+    return { k: st.uroven ? 'pauk' : 'pautina', x: (port ? W / 2 - m[1] : m[0] - kA) * K, y: VH - (port ? m[0] - kA : m[1] + W / 2) * K, w: KAMEN.w * K, h: KAMEN.h * K, ryadom: uKamnya(), stoit: true, verh: port ? 0.13 : 0.03 };
   };
 
   const stop = () => { akt = false; for (const [n, f] of SL) removeEventListener(n, f, true); removeEventListener('blur', blur); };
@@ -874,6 +890,11 @@ export function sozdat(G, iz) {
       st.iris = 2.9;
     }
   } else otkryt(iz.uroven || 0);
-  return { st, shag, draw, stop, kl, naUroven, get D() { return D; }, get Gr() { return Gr; }, get pob() { return pob; },
+  for (const [n, f] of SL) addEventListener(n, f, true);
+  addEventListener('blur', blur);
+  if (iz.derzhu) { const n = iz.derzhu(); for (const k of n.kl) if (KEYS[k]) kl.add(k); for (const [id, x, y] of n.pal) paly.push(pal = { id, x, y }); }
+  // для музыки: далеко ли паук от огонька и с какой стороны экрана (меньше нуля - слева)
+  const doPauka = () => { const m = st.ogon || mesto(Gr, D.o), q = st.paukMesto || mesto(Gr, D.p); return [Math.hypot(q[0] - m[0], q[1] - m[1]), port ? m[1] - q[1] : q[0] - m[0]]; };
+  return { st, shag, draw, stop, kl, naUroven, kamen, doPauka, get D() { return D; }, get Gr() { return Gr; }, get pob() { return pob; },
     sMesta: (s, chek = 0) => { if (!pob) sPryzhka(); naPobeg(s, s - 0.42, chek, true); st.iris = 2.9; } };   // для кадров: сразу в нужном месте туннеля
 }
