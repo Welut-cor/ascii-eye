@@ -1,7 +1,8 @@
 // IV. Спуск по ветру. Единица мира — пиксель макета 1600×900. Вниз — положительный Y.
 // x и y искры заданы в точке касания земли. Эти же профили используются при отрисовке.
-import { sloi, razborFS } from './igra.js';
+import { sloi, razborFS, NASTR } from './igra.js';
 import { PLAMYA } from './iskra.js';
+import { stela } from './kamen.js';
 
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const mix = (a, b, t) => a + (b - a) * t;
@@ -10,15 +11,17 @@ const sled = (x, y, d, k) => mix(x, y, 1 - Math.exp(-d * k));
 const fract = x => x - Math.floor(x);
 const { sin, cos, abs, min, max, PI } = Math;
 
+// Склоны 0..5: за каждым, кроме последнего, разрыв из PROLET. VERH - верхняя дорога третьего разрыва.
 export const POLKI = [
   [[-1535,-139],[-513,-139],[-457,-78],[-355,-78],[-300,-43],[-245,-43],[-185,0],[0,0]],
   [[620,136],[835,136],[919,197],[1000,197],[1030,210],[1120,210]],
   [[1820,382],[2020,382],[2130,465],[2185,465],[2220,485],[2300,485]],
-  // После слияния дорог два коротких спуска к последнему краю.
-  [[2990,927],[3220,927],[3350,952],[4020,952],[4180,1038],[4300,1038],[4405,1102],[4480,1120],[4750,1120]],
-  [[3500,645],[3745,645],[3810,712],[3855,712]],
-  [[-180,468],[245,468],[320,511],[544,511],[652,488]],  // первая страховочная полка
+  [[3220,1005],[3440,1005],[3570,1030],[4240,1030],[4390,1112],[4430,1112],[4480,1130],[4700,1130]],
+  [[5520,1430],[5730,1430],[5830,1484],[5890,1484],[5930,1512],[6060,1512]],
+  [[7360,1812],[7560,1812],[7680,1880],[7760,1880],[7830,1908],[8010,1908]],
+  [[3676,645],[3921,645],[3986,712],[4031,712]],
 ];
+export const VERH = 6;
 export function pol(i, x) {
   const a = POLKI[i];
   for (let j = 1; j < a.length; j++) if (x <= a[j][0]) {
@@ -28,61 +31,118 @@ export function pol(i, x) {
   return a[a.length-1][1];
 }
 
-// Удлинена только попутная часть цикла. На каждом разрыве есть время
-// заметить подъём пепла, сделать шаг и долететь даже без разгона вправо.
+// Пять разрывов, у каждого своё правило. sdvig - фаза ветра, когда огонёк приземлился перед разрывом: к его приходу порыв как раз
+// поднимается. dno - на какой глубине падение уже не спасти (на первом - откуда поднимает ветер).
+// 1 - прощает. 2 - в паузе дует навстречу. 3 - вторая струя на x = vtoroi ведёт на верхнюю дорогу.
+// 4, «Нырок» - сверху всегда встречный, под ним попутный: отпусти, провались под верхний, внизу держи.
+// 5, «Обломок» - порыв нужен только для толчка (tyanet, с), дальше держит ровная струя. Обломок ближе, чем долетает порыв:
+//   над ним надо притормозить. Под огоньком он тонет, до второго порыва - меньше секунды.
 export const PROLET = [
-  { x: 0, y: 0, cel: 620, vy: -182, period: 5.75, por: 4.2 },
-  { x: 1120, y: 210, cel: 1820, vy: -198, period: 7.38, por: 4.5 },
-  { x: 2300, y: 485, cel: 2990, vy: -183, period: 6.06, por: 4.12 },
+  { x: 0, y: 0, cel: 620, vy: -182, period: 5.75, por: 4.2, sdvig: 2.3, dno: 300 },
+  { x: 1120, y: 210, cel: 1820, vy: -198, period: 7.38, por: 4.5, sdvig: 4.25, dno: 332, vstrech: true },
+  { x: 2300, y: 485, cel: 3220, vy: -212, period: 6.5, por: 4.6, sdvig: 4, dno: 640, vtoroi: 3006 },
+  { x: 4700, y: 1130, cel: 5520, vy: 32, dno: 600, nyrok: { verh: 150, niz: 480, struya: 330, dh: -20 } },
+  { x: 6060, y: 1512, cel: 7360, vy: -190, period: 3.4, por: 2.2, sdvig: .9, dno: 420, tyanet: .5,
+    obl: { x: 6620, y: 1632, w: 150, vy: -200, period: 6, por: 2.6, sdvig: 5.35, tyanet: .5 } },
 ];
-const [KRAI_X, KRAI_Y] = POLKI[3].at(-1);
-const VTOROI = 2830, FIN = KRAI_X - 100;
-const START = [-805, 804, 1990], CHEK = [-138, 990, 2160];
+const POSL = PROLET.length;                       // номер последнего склона: с его края ветер несёт вниз, к полю
+const [KRAI_X, KRAI_Y] = POLKI[POSL].at(-1);
+const KAMEN = { x: -700, w: 92, h: 146 };        // камень с посланием у начала спуска (kamen.js)
+const START = [-805, 804, 1990, 4270, 5700], DO_KRAYA = 138;   // начало каждого разрыва для панели; где огонёк появляется снова
+const POD1 = 1.45, POD2 = .85;                   // первый разрыв: ветер снизу поднимает над краем и ставит обратно
+export const GIBEL = 1.7, POVTOR = .45, V_VETRE = 1.9;   // падение в темноту; огонёк снова загорается; сколько спуска к полю видно в этой главе
+export const TONET = 270;                        // глубже обломок не держит
 // У всех частиц, пламени и физики один такт. На втором участке в паузе дует навстречу.
-const TYAGA = .42;
-const SDVIG=[3.45,4.25,0];
+// Числа берутся из NASTR, их крутят ползунки ?dev (умолчания прежние).
+const N_ = (k, d) => NASTR[k] ?? d;
+const silaPoryva = (p, chasy) => { const a = (chasy + p.sdvig) % p.period; return ss(0,.68,a) * (1 - ss(p.por-.53,p.por,a)); };
 export function potok(D, i) {
   const p = PROLET[i];
-  const a = (D.chasy + SDVIG[i]) % p.period;
-  const sila = ss(0,.68,a) * (1 - ss(p.por-.53,p.por,a));
-  return i === 1 ? 2 * sila - 1 : sila;
+  if (!p) return 0;
+  if (p.nyrok) return D.vtoroi ? 1 : -1;
+  if (p.obl && D.uObl) return silaPoryva(p.obl, D.chasyO);
+  const sila = silaPoryva(p, D.chasy);
+  return p.vstrech ? 2 * sila - 1 : sila;
 }
+// Обломок: насколько ушёл вниз и где его верх. Без огонька чуть покачивается.
+export const utonul = D => D.oblT < 0 ? 0 : 26 * D.oblT + 16 * D.oblT * D.oblT;
+export const oblY = D => PROLET[4].obl.y + utonul(D) + (D.oblT < 0 ? 3 * sin(D.T * 1.7) : 0);
+// Середина нижней струи «Нырка»: та же дуга, что у пепла (struya).
+const nizY = (p, x) => { const u = (x-p.x)*620/(p.cel-p.x), n = p.nyrok; return p.y + n.struya - 32 - 93*ss(-60,310,u) + (n.dh+51)*ss(280,735,u); };
 export function nachalo(i = 0) {
   const x = START[i];
-  return { o: { x, y: pol(i,x), vx: 0, vy: 0 }, T: 0, chasy: 0, t: 0, i, na: i,
-    faza: 'sklon', vtoroi: false, sob: [], marshrut: '', promahi: 0 };
+  return { o: { x, y: pol(i,x), vx: 0, vy: 0 }, ot: { x: PROLET[i].x, y: PROLET[i].y }, T: 0, chasy: 0, t: 0, i, na: i,
+    faza: 'sklon', vtoroi: false, uObl: false, oblT: -1, chasyO: 0, sob: [], marshrut: '', promahi: 0, gibeli: 0 };
 }
 function faza(D, im) { D.faza = im; D.t = 0; D.sob.push(im); }
 function prizemlit(D, na) {
   const o = D.o;
   o.y = pol(na, o.x); o.vy = 0; o.vx *= .61;
-  D.na = na;
-  if (na === 5) { o.vx = 0; faza(D, 'polka'); return; }
-  D.i++; D.chasy = 0;
-  if (D.i === 3) D.marshrut = na === 4 ? 'verh' : 'niz';
+  D.na = na; D.i++; D.chasy = 0; D.vtoroi = D.uObl = false; D.oblT = -1;
+  if (D.i === 3) D.marshrut = na === VERH ? 'verh' : 'niz';
   faza(D, 'sklon');
+}
+// Глубже дна: на первом разрыве и в режиме помощи ветер снизу возвращает, дальше - гибель.
+function propal(D, pomosh) {
+  const o = D.o;
+  if (D.i && !pomosh) { D.gibeli++; faza(D, 'gibel'); return; }
+  D.pod = { x: o.x, y: o.y, vx: o.vx, vy: o.vy }; faza(D, 'podyom');
+}
+const duga = (p0,v0,p1,v1,T,t) => { const u=t/T, a=u*u, b=a*u; return (2*b-3*a+1)*p0+(b-2*a+u)*T*v0+(3*a-2*b)*p1+(b-a)*T*v1; };
+function podyom(D, p, dt) {
+  const o = D.o, q = D.pod, x0 = o.x, y0 = o.y, xk = p.x + clamp(q.x-p.x, 34, 96), yk = p.y - 128, cx = p.x - DO_KRAYA;
+  if (D.t < POD1) { o.x = duga(q.x,q.vx,xk,-150,POD1,D.t); o.y = duga(q.y,q.vy,yk,-230,POD1,D.t); }
+  else { const t = min(POD2, D.t-POD1); o.x = duga(xk,-150,cx,-50,POD2,t); o.y = duga(yk,-230,pol(D.i,cx),190,POD2,t); }
+  o.vx = (o.x-x0)/dt; o.vy = (o.y-y0)/dt;
+  return D.t >= POD1 + POD2;
+}
+function nyrok(D, p, dt, dir, pomosh) {
+  const o = D.o, n = p.nyrok, vpered = dir > 0 || pomosh;
+  if (!D.vtoroi) {
+    const h = o.y - p.y;
+    if (h < n.verh && dir > 0 && !pomosh) {          // раскрылся навстречу: ветер держит и сносит назад
+      o.vx = sled(o.vx, -250, dt, 1.55); o.vy = sled(o.vy, 62, dt, 5);
+    } else if (h < n.verh) { o.vx = sled(o.vx, -70, dt, .8); o.vy += 620*dt; }
+    else if (vpered) { D.vtoroi = true; D.sob.push('podhvat'); }
+    else { o.vx = sled(o.vx, 120, dt, 2); o.vy = sled(o.vy, 170, dt, 3.2); }
+  }
+  if (D.vtoroi) {
+    o.vx = sled(o.vx, vpered ? 330 : 235, dt, 3.2);
+    if (o.x > p.cel + 14) o.vy += 480*dt;             // над склоном струя отпускает
+    else if (vpered) o.vy += ((nizY(p,o.x)-o.y)*9 - o.vy*5)*dt;
+    else o.vy = sled(o.vy, 150, dt, 2.5);
+  }
+  o.x += o.vx*dt; o.y += o.vy*dt;
+  const h = o.y - p.y;
+  if (o.x <= p.x && h < 74) { o.x = p.x-1; o.y = pol(D.i,o.x); o.vx = -236; o.vy = -118; faza(D,'otbros'); return; }
+  o.x = max(o.x, p.x + 10 - .19*h);                  // скала под краем
+  if (h > n.niz) { o.vx *= .4; faza(D,'sryv'); }
 }
 function shag(D, dt, dir, pomosh) {
   const o = D.o, p = PROLET[D.i];
-  D.T += dt; D.t += dt; D.chasy += dt;
-  if (D.faza === 'fin' || D.faza === 'konec') {
-    o.vx = 0;
-    if (D.faza === 'fin' && D.t >= 1.15) faza(D, 'konec');
+  D.T += dt; D.t += dt; D.chasy += dt; D.chasyO += dt;
+  if (D.oblT >= 0) D.oblT += dt;
+  if (D.faza === 'spusk' || D.faza === 'konec') {
+    // Последний порыв: чуть приподнял и плавно несёт вниз. Сам не кончается - картинку сменит глава V.
+    const T = D.faza === 'konec' ? 9 : D.t;
+    o.vx = sled(o.vx, 255, dt, 1.5); o.vy = T < .42 ? sled(o.vy,-150,dt,5) : sled(o.vy,262,dt,1.7);
+    o.x += o.vx*dt; o.y += o.vy*dt;
+    if (D.faza === 'spusk' && D.t >= V_VETRE) faza(D, 'konec');
     return;
   }
-  if (D.faza === 'polka' || D.faza === 'vozvrat') {
-    // Порыв на страховочной полке возвращает на край. Над остальными обрывами — быстрый повтор.
-    if (D.faza === 'polka') {
-      const a = ss(.35,1.98,D.t);
-      o.x = mix(D.otX,CHEK[0],ss(.48,1,a)); o.y = mix(D.otY,pol(0,CHEK[0]),ss(0,.82,a)) - 151*sin(PI*a);
-      if (a < 1) return;
-    } else if (D.t < .72) return;
-    o.x = CHEK[D.i]; o.y = pol(D.i,o.x); o.vx = o.vy = 0;
-    D.na = D.i; D.chasy = D.i === 0 ? 2.8 : D.i === 1 ? 3.6 : .18;
-    D.promahi++; D.vtoroi = false; faza(D,'povtor'); return;
+  if (D.faza === 'podyom' || D.faza === 'gibel') {
+    if (D.faza === 'podyom') { if (!podyom(D,p,dt)) return; }
+    else {
+      o.vy = min(720, o.vy+420*dt); o.vx = sled(o.vx,0,dt,2); o.x += o.vx*dt; o.y += o.vy*dt;
+      if (D.t < GIBEL) return;
+    }
+    // К приходу на край порыв только поднимается: ждать не надо. У встречного затишье длиннее, без поправки зажатое «вправо» губило по кругу (veter_povtor.mjs).
+    o.x = p.x-DO_KRAYA; o.y = pol(D.i,o.x); o.vx = o.vy = 0;
+    D.na = D.i; D.chasy = p.period ? (2*p.period-(p.vstrech ? .9 : 1.15)-p.sdvig) % p.period : 0;
+    D.promahi++; D.vtoroi = D.uObl = false; D.oblT = -1; D.pod = null; faza(D,'povtor'); return;
   }
   if (D.faza === 'povtor') {
-    if (D.t < .28) return;
+    if (D.t < POVTOR) return;
     D.faza = 'sklon'; D.t = 0;
   }
   if (D.faza === 'skolzhenie') {
@@ -93,30 +153,38 @@ function shag(D, dt, dir, pomosh) {
     }
     return;
   }
+  const tolchok = q => { D.ot = { x: o.x, y: o.y }; o.vx = 302; o.vy = q.vy; faza(D,'polet'); };
+  const mimo = () => { D.ot = { x: o.x, y: o.y }; o.vy = 32; o.vx = 150; faza(D,'sryv'); };
   if (D.faza === 'sklon') {
     // После касания оставляем время погасить скорость и осмотреть следующую расселину.
     const hod = D.t < .32 ? 0 : dir;
-    o.vx = sled(o.vx, hod*228, dt, hod ? 10 : 16);
+    o.vx = sled(o.vx, hod*N_('veShag',228), dt, hod ? 10 : 16);
     const left = POLKI[D.na][0][0]+18;
     o.x = max(left, o.x+o.vx*dt);
-    if (D.na === 4 && o.x >= POLKI[4].at(-1)[0]) {
+    if (D.na === VERH && o.x >= POLKI[VERH].at(-1)[0]) {
       o.vx = 139; o.vy = 64; faza(D,'skolzhenie'); return;
     }
     o.y = pol(D.na,o.x);
     if (!p) {
-      if (o.x >= FIN) { o.x = FIN; o.vx = 0; faza(D,'fin'); }
+      if (o.x >= KRAI_X) { o.vy = 0; D.ot = { x: KRAI_X, y: KRAI_Y }; faza(D,'spusk'); }
       return;
     }
     if (o.x < p.x) return;
     o.x = p.x; o.y = p.y;
+    if (p.nyrok) { tolchok(p); o.vx = 205; return; }
     const s = potok(D, D.i);
-    if (s >= TYAGA || pomosh) {
-      o.vx = 302; o.vy = p.vy; faza(D,'polet');
-    } else if (D.i === 1 && s < -.12) {
-      o.vx = -236; o.vy = -118; faza(D,'otbros');
-    } else {
-      o.vy = 32; o.vx = 150; faza(D,'sryv');
-    }
+    if (s >= N_('veTyaga',.42) || pomosh) tolchok(p);
+    else if (p.vstrech && s < -.12) { o.vx = -236; o.vy = -118; faza(D,'otbros'); }
+    else mimo();
+    return;
+  }
+  if (D.faza === 'oblomok') {
+    // Обломок уходит вниз. Порыв поднимается сам, шагнуть надо с правого конца.
+    const q = p.obl;
+    o.vx = sled(o.vx, D.t < .2 ? 0 : dir*N_('veShag',228), dt, dir ? 10 : 16);
+    o.x = max(q.x-q.w/2+10, o.x+o.vx*dt); o.y = oblY(D);
+    if (utonul(D) >= TONET) { mimo(); o.vx = 0; }
+    else if (o.x >= q.x+q.w/2) { if (potok(D,D.i) >= N_('veTyaga',.42) || pomosh) tolchok(q); else mimo(); }
     return;
   }
   if (D.faza === 'otbros') {
@@ -126,24 +194,29 @@ function shag(D, dt, dir, pomosh) {
     }
     return;
   }
-  // Тяга нужна весь перелёт. После подхвата на развилке несёт уже
-  // другая, постоянная струя. Новый порыв упавшую искру не подбирает.
-  if (D.faza === 'polet' && !D.vtoroi && !pomosh && potok(D,D.i) < TYAGA) {
-    o.vy = max(86, o.vy);
-    // У самого обрыва гасим остаток сноса, чтобы он не затянул за край.
-    const doSkaly = p.cel - o.x;
-    o.vx = doSkaly > 0 ? min(o.vx*.3, (doSkaly-18)*3.5) : o.vx*.3;
-    faza(D,'sryv');
-  }
-  const letit = D.faza === 'polet', g = letit ? 196 : 620;
   const x0 = o.x, y0 = o.y;
-  o.vx = letit ? sled(o.vx, dir > 0 ? 317 : dir < 0 ? 133 : 284, dt, 5)
-               : sled(o.vx, 0, dt, 3.5);
-  o.x += o.vx*dt; o.y += (o.vy + g*.5*dt)*dt; o.vy += g*dt;
-  if (D.i === 2 && letit && !D.vtoroi && x0 < VTOROI && o.x >= VTOROI && o.y < p.y+32 && dir > 0) {
-    o.vy = -193; D.vtoroi = true; D.sob.push('podhvat');
+  if (D.faza === 'polet' && p.nyrok) nyrok(D,p,dt,dir,pomosh);
+  else {
+    // Тяга нужна весь перелёт (на пятом - только в начале). После подхвата на развилке несёт уже
+    // другая, постоянная струя. Новый порыв упавшую искру не подбирает.
+    const otkuda = D.uObl ? p.obl : p;
+    if (D.faza === 'polet' && !D.vtoroi && !pomosh && D.t < (otkuda.tyanet ?? 99) && potok(D,D.i) < N_('veTyaga',.42)) {
+      o.vy = max(86, o.vy);
+      // У самого обрыва гасим остаток сноса, чтобы он не затянул за край.
+      const doSkaly = p.cel - o.x;
+      o.vx = doSkaly > 0 ? min(o.vx*.3, (doSkaly-18)*3.5) : o.vx*.3;
+      faza(D,'sryv');
+    }
+    const letit = D.faza === 'polet', g = letit ? N_('veGrav',196) : 620;
+    o.vx = letit ? sled(o.vx, dir > 0 ? N_('veLet',317) : dir < 0 ? 133 : 284, dt, 5)
+                 : sled(o.vx, 0, dt, 3.5);
+    o.x += o.vx*dt; o.y += (o.vy + g*.5*dt)*dt; o.vy += g*dt;
+    if (p.vtoroi && letit && !D.vtoroi && x0 < p.vtoroi && o.x >= p.vtoroi && o.y < p.y+32 && dir > 0) {
+      o.vy = -193; D.vtoroi = true; D.sob.push('podhvat');
+    }
+    if (pomosh && p.obl && letit && !D.uObl && !D.vtoroi && o.x > p.obl.x+p.obl.w/2) { o.vy = -200; D.vtoroi = true; }   // помощь: пронесёт и мимо обломка
   }
-  if (o.vy <= 0) return;
+  if (o.vy <= 0 || D.faza === 'otbros') return;
   const land = (na) => {
     const a = POLKI[na];
     if (o.x < a[0][0] || o.x > a[a.length-1][0]) return false;
@@ -151,10 +224,18 @@ function shag(D, dt, dir, pomosh) {
     if (y0 > y + 1 || o.y < y) return false;
     prizemlit(D,na); return true;
   };
-  if (D.vtoroi && land(4)) return;
+  if (p.vtoroi && D.vtoroi && land(VERH)) return;
   if (land(D.i+1)) return;
-  if (!D.i && land(5)) { D.otX = o.x; D.otY = o.y; return; }
-  if (o.y > p.y + (D.i === 0 ? 560 : D.i === 2 ? 540 : 332)) faza(D,'vozvrat');
+  if (p.obl && !D.uObl) {
+    const q = p.obl, y = oblY(D);
+    if (abs(o.x-q.x) < q.w/2+6 && y0 <= y+1 && o.y >= y) {
+      D.uObl = true; D.oblT = 0; D.chasyO = 0; D.vtoroi = false;
+      o.x = clamp(o.x, q.x-q.w/2+10, q.x+q.w/2-10); o.y = y; o.vy = 0; o.vx *= .3; faza(D,'oblomok'); return;
+    }
+  }
+  // Ниже края следующего склона его стена не пускает.
+  if (o.x > p.cel-14 && o.x < p.cel+20 && o.y > pol(D.i+1,p.cel)+8) { o.x = p.cel-14; o.vx = 0; }
+  if (o.y > D.ot.y + p.dno) propal(D, pomosh);
 }
 export function shagVetra(D, dt, dir, pomosh = false) {
   D.sob.length = 0;
@@ -168,7 +249,7 @@ const FS = `#version 300 es
 precision highp float;
 precision highp int;
 uniform sampler2D uAsh;
-uniform highp sampler2D uRel;
+uniform highp sampler2D uRel; // строки: склон и нависающий камень, дальние хребты, толщина камня
 uniform vec4 uCam; // левый верхний угол и шаг точки
 ${PLAMYA}
 uniform vec4 uSky; // смещение неба, доля спуска, время, проявление
@@ -196,11 +277,9 @@ void main() {
     float depth=p.y-r.x;
     float rim=(noise2(vec2(p.y*.014,3.8))-.5)*43.+(noise2(vec2(p.y*.061,1.))-.5)*17.;
     float side=r.y - max(depth,0.)*.195 + rim*smoothstep(0.,84.,depth);
-    // Нижняя дорога и короткая страховочная полка, над ними отдельные нависающие уступы.
-    float slab=min(p.y-r.z, r.w+rim*.27-max(p.y-r.z,0.)*.13);
-    float d=min(depth,side);
-    if(p.x>3360. && p.x<3970.) d=min(d,74.+26.*sin(.024*p.x)+.62*rim-depth);
-    d=max(d,slab);
+    // Отдельные нависающие камни: верхняя дорога третьего разрыва и обломок в пятом.
+    float d=min(depth,side), tolshch=texelFetch(uRel,ivec2(id.x,2),0).x;
+    if(tolshch>0.) d=max(d, min(min(p.y-r.z, r.w+rim*.27-max(p.y-r.z,0.)*.13), tolshch+.62*rim-(p.y-r.z)));
     d+=(noise2(vec2(p.x/23.,1.))-.5)*6. + (h-.5)*2.;
     if (d>=0.) {
       vec2 q=vec2(p.x+p.y*.23,p.y);
@@ -274,14 +353,20 @@ export function progret(gl) {
 const hash = n => fract(sin(n*127.1+3.7)*43758.5453);
 const noise = n => { const a = Math.floor(n); return mix(hash(a),hash(a+1),ss(0,1,n-a)); };
 const ridge = x => 118*(noise(x/196)-.5)+61*(noise(x/73)-.5)+20*(noise(x/22)-.5)+9*(noise(x/7)-.5);
-function profil(r, nx, L, dx, cx) {
+// Какой склон стоит на этом месте: граница - середина разрыва.
+const GRAN = PROLET.map(p => (p.x+p.cel)/2);
+function profil(r, nx, L, dx, cx, D) {
+  const O=PROLET[4].obl, ob=[O.x-O.w/2,O.x+O.w/2], yO=oblY(D), V=POLKI[VERH], vx0=V[0][0], vx1=V.at(-1)[0];
   for (let j = 0; j < nx; j++) {
-    const x = L + (j+.5)*dx, k = j*4, b = k+nx*4;
-    const i = x<310 ? 0 : x<1470 ? 1 : x<2900 ? 2 : 4;
+    const x = L + (j+.5)*dx, k = j*4, b = k+nx*4, c = b+nx*4;
+    let i = 0; while (i < POSL && x >= GRAN[i]) i++;
     const a = POLKI[i];
     r[k]=pol(i,x); r[k+1]=min(x-a[0][0],a[a.length-1][0]-x);
-    const n = x<1200 ? 5 : 3, z = POLKI[n];
-    r[k+2]=pol(n,x); r[k+3]=min(x-z[0][0],z[z.length-1][0]-x);
+    r[k+2]=0; r[k+3]=-99; r[c]=0;
+    if (x > vx0-60 && x < vx1+60) { r[k+2]=pol(VERH,x); r[k+3]=min(x-vx0,vx1-x); r[c]=74+26*sin(.024*x); }
+    else if (x > ob[0]-40 && x < ob[1]+40) {      // обломок - глыба, снизу клином
+      const u=clamp((x-ob[0])/O.w); r[k+2]=yO; r[k+3]=min(x-ob[0],ob[1]-x)+7; r[c]=34+74*sin(PI*u)**.8+15*sin(u*21);
+    }
     const f=x-.84*cx, m=x-.61*cx, p=x-.44*cx;
     r[b]=-159+91*sin(.0063*f+1.5)+ridge(f);
     r[b+1]=36+85*sin(.009*m+3.1)+ridge(m+1209);
@@ -307,16 +392,17 @@ const poryvy = (() => {
  // Обратная функция плавного перехода. Края окна шага (0,42) совпадают
  // с этими же точками в порыве. Для встречного ветра опорное значение 0,12.
  const inv = y => .5 - sin(Math.asin(1-2*y)/3);
- const takty = [0,1,2,1].map((i,n) => {
-   const p=PROLET[i], back=n===3;
-   const q=inv(back? .12:TYAGA), u=inv(back? .44:i===1? (1+TYAGA)/2:TYAGA);
+ const takt = (p, back=false) => {
+   const TYAGA=N_('veTyaga',.42), q=inv(back? .12:TYAGA), u=inv(back? .44:p.vstrech? (1+TYAGA)/2:TYAGA);
    const from = back ? p.por-.53*u : .68*u;
    const to = back ? p.period+.68*u : p.por-.53*u;
    const first=.88*q, last=3.98-1.04*q;
-   return {first,last,from,to,period:p.period,shift:SDVIG[i]};
- });
- function clock(chasy,n) {
-   const {first,last,from,to,period,shift}=takty[n];
+   return {first,last,from,to,period:p.period,shift:p.sdvig};
+ };
+ const TAKTY = PROLET.map(p => p.period ? takt(p) : null), VSTR = takt(PROLET[1],true), OBL = takt(PROLET[4].obl);
+ const U_OBL = POSL+1;                 // после склонов - ветер у обломка: у него свои часы и своя сила
+ function clock(chasy,tk) {
+   const {first,last,from,to,period,shift}=tk;
    const t=chasy+shift-from, r=mod(t,period);
    const span=to-from;
    const pos=r<span ? mix(first,last,r/span) : mix(last,P+first,(r-span)/(period-span));
@@ -371,14 +457,14 @@ const poryvy = (() => {
  // Частицы разложены по времени рождения. Перебираем только живые рядом с камерой.
  const active = Array.from({length:104},(_,n) =>
    field.filter(a=>mod(n*.1+.1-a.b,loop)<a.life+.101));
- function struya(t,point,dx,dy,hero,x0,y0,len,dh,opacity,viewL,viewR,stable=false) {
+ function struya(t,point,dx,dy,hero,x0,y0,len,dh,opacity,viewL,viewR,stable=false,podsypka=false) {
   if(opacity<.025)return;
   const kx=len/620, back=kx<0;
   const left=(viewL-x0)/kx, right=(viewR-x0)/kx;
   const low=max(-445,min(left,right)-6), high=min(980,max(left,right)+6);
   if(low>=high)return;
   t=mod(t,loop);
-  const batch=active[min(103,floor(t*10))];
+  const batch=active[max(0,min(103,floor(t*10)))];      // mod на границе круга бывает чуть меньше нуля
   t+=2*loop;
   const g=stable?1:gust(t);
   const color=back? .78:1;
@@ -410,7 +496,9 @@ const poryvy = (() => {
    dash(x,y,g*8*a.w,(-.4*g+s*.65)*3,l,true);
   }
   // Продольные нити. Длина следа зависит от локальной скорости.
+  let nom=0;
   for(const a of batch){
+   if(podsypka&&(nom++&1))continue;
    const s=mod(t-a.b,loop);
    if(s>a.life)continue;
    const time=a.b+s, adv=stable?s:way(time-a.delay)-a.run;
@@ -429,6 +517,7 @@ const poryvy = (() => {
    const slope=(curve(x+4,time-.54*drift,k)-curve(x-4,time-.54*drift,k))/8;
    dash(x,y,len,slope*len*tr+drift*5,l,a.hot,a.mass);
   }
+  if(podsypka)return;
   for(const a of curls){
    const s=mod(t-a.b,loop), life=s/a.span;
    if(life>1)continue;
@@ -491,27 +580,59 @@ const poryvy = (() => {
        point(-1520-a.depth*370+q*65,-56-470*q**2,.94-.73*q,.98,.85,.23*(1-q));
      }
    }
-   for(let i=0;i<3;i++) {
-     const p=PROLET[i], weight=v.weight[i], c=v.clocks[i];
-     if(weight<.02)continue;
-     // Первая струя развилки дотягивается до места второго подхвата.
-     const len=i===2?VTOROI-p.x:p.cel-p.x, h=i===2?21:pol(i+1,p.cel)-p.y;
-     const q=clock(c,i);
-     struya(q,point,dx,dy,hero,p.x,p.y,len,h,weight,L,right);
-     if(i===1) {
-       // Прежний поток распадается независимо от встречного. Обратная
-       // струя прилетает с другого края, а не разворачивает частицы на месте.
-       struya(clock(c,3),point,dx,dy,hero,p.cel,p.y+h,-len,-h,weight,L,right);
+   const S=(q,x,y,len,h,w,rovno=false,podsypka=false)=>struya(q,point,dx,dy,hero,x,y,len,h,w,L,right,rovno,podsypka);
+   PROLET.forEach((p,i) => {
+     const weight=v.weight[i], c=v.clocks[i];
+     if(weight<.02)return;
+     if(p.nyrok) {
+       // Две ровные струи одна над другой, обе видны с края: верхняя навстречу, нижняя по пути.
+       const len=p.cel-p.x;
+       // Пепел рождается порывами, а ветер здесь ровный: пока струя пустеет, её держит подсыпка - половина частиц без завитков.
+       const rovnaya=(q,...a)=>{
+         const f=mod(q+cut,P), pusto=max(1-ss(.9,1.6,f),ss(3.8,4.5,f));
+         S(q,...a,weight,true); S(q+P/2,...a,weight*pusto,true,true);
+       };
+       rovnaya(t,p.cel,p.y+72,-len,7);
+       rovnaya(t+3.1,p.x,p.y+p.nyrok.struya,len,p.nyrok.dh);
+       return;
      }
-     if(i===2) {
-       // Второй подхват не требует повторно ловить фазу. Сохраняем
-       // непрерывную струю и удержание вправо для верхней дороги.
-       struya(t,point,dx,dy,hero,VTOROI,p.y-32,670,187,weight*.92,L,right,true);
+     // Первая струя развилки дотягивается до места второго подхвата, на пятом - до обломка.
+     const len=(p.vtoroi ?? p.obl?.x ?? p.cel)-p.x, h=p.vtoroi?21:p.obl?p.obl.y-p.y:pol(i+1,p.cel)-p.y;
+     S(clock(c,TAKTY[i]),p.x,p.y,len,h,weight*(D.uObl&&p.obl? .3:1));
+     // Прежний поток распадается независимо от встречного. Обратная
+     // струя прилетает с другого края, а не разворачивает частицы на месте.
+     if(p.vstrech) S(clock(c,VSTR),p.cel,p.y+h,-len,-h,weight);
+     // Второй подхват не требует повторно ловить фазу. Сохраняем
+     // непрерывную струю и удержание вправо для верхней дороги.
+     if(p.vtoroi) S(t,p.vtoroi,p.y-32,670,187,weight*.92,true);
+     // Ровная струя держит обломок снизу, над ним свой порыв - к следующему склону.
+     if(p.obl) {
+       S(t,p.x+190,p.obl.y+118,760,60,weight*.46,true);
+       const x=p.obl.x+p.obl.w*.36, y=min(oblY(D),p.obl.y+130);
+       if(v.weight[U_OBL]>.02) S(clock(v.clocks[U_OBL],OBL),x,y,p.cel-x,pol(i+1,p.cel)-y,v.weight[U_OBL]);
+     }
+   });
+   // С последнего края ветер уходит вниз, к полю.
+   if(v.weight[POSL]>.02) S(t,KRAI_X-24,KRAI_Y+4,620,600,v.weight[POSL],true);
+   // Ветер снизу: пепел столбом идёт вверх, над краем ложится к склону.
+   if(v.vverh>.02) {
+     const q=D.pod ?? hero, p=PROLET[D.i] ?? PROLET[0], xc=p.x+clamp(q.x-p.x,34,96)+22, niz=p.y+p.dno+190, vys=p.dno+400;
+     // Чем крупнее точки экрана, тем реже столб, вокруг огонька просвет: на телефоне столб был сплошным и прятал его.
+     const kol=min(motes.length,5*vys/(dx*dy)), r2=2700*max(1,scale*scale);
+     for(let j=0;j<kol;j++) {
+       const a=motes[j], u=fract(t*(.86+.7*a.h)+a.q/TAU), y=niz-u*vys, nad=max(0,p.y-20-y);
+       const x=xc+(a.depth-.5)*(120+150*u)+15*sin(a.q+t*5+u*6)-nad*nad*.0052, l=v.vverh*sin(PI*min(1,u*1.12))*(.42+.56*a.depth);
+       const n=2+Math.floor(9*a.h);
+       for(let k=0;k<n;k++) {
+         const Y=y+k*dy; if((x-hero.x)**2+(Y-hero.y+25)**2<r2)continue;
+         point(x+k*nad*.012,Y,l*(1-.09*k),a.hot? .82:.3,a.hot? .8:.06,.3*l);
+       }
      }
    }
    // При встречном ветре ближняя пыль идёт влево ещё до прихода дальней струи.
-   if(D.i===1 && g<-.02) {
-     const p=PROLET[1];
+   const vs=PROLET[D.i];
+   if((vs?.vstrech||vs?.nyrok) && D.faza!=='gibel' && g<-.02) {
+     const p=vs;
      for(let j=0;j<125;j++){
        const a=edge[j], u=fract(t*.93+a.w), x=p.x+36-u*(94+86*a.h);
        const y=p.y-8-(24+44*a.h)*sin(u*PI)+a.d*19;
@@ -519,7 +640,7 @@ const poryvy = (() => {
        point(x,y,l,.12,.02,l*.17);
      }
    }
-   if(D.faza==='vozvrat')return;
+   if(D.faza==='gibel'||D.faza==='povtor')return;
    for(let i=0;i<26;i++){
      const a=edge[i], s=mod(t+a.b,loop/10), u=s/1.04;
      const x=hero.x+sin(tilt)*33*scale+(.3+a.w)*g*s*131+a.d*23*u-hero.vx*s*.22;
@@ -530,27 +651,34 @@ const poryvy = (() => {
  }
  // Наклон, снос углей и звук следуют за местной силой ветра.
  function start(D) {
-   const weight=[0,0,0]; weight[D.i]=1;
-   return {clocks:[0,0,0],weight,wind:0,drift:0};
+   const weight=Array(POSL+2).fill(0); weight[D.i]=1;
+   return {clocks:Array(POSL+2).fill(0),weight,wind:0,drift:0,vverh:0,nak:0};
  }
  function shag(v,D,dt) {
-   const i=D.i, p=PROLET[i], o=D.o, flying=D.faza==='polet';
-   for(let n=0;n<3;n++) {
-     v.clocks[n]=n===i?D.chasy:v.clocks[n]+dt;
-     v.weight[n]=sled(v.weight[n],n===i?1:0,dt,n===i?3.5:2.1);
+   const i=D.i, p=PROLET[i], o=D.o, F=D.faza, flying=F==='polet';
+   for(let n=0;n<v.weight.length;n++) {
+     const est=n===U_OBL?D.uObl:n===i;
+     v.clocks[n]=est?(n===U_OBL?D.chasyO:D.chasy):v.clocks[n]+dt;
+     v.weight[n]=sled(v.weight[n],est?1:0,dt,est?3.5:2.1);
    }
-   // На нижней страховочной полке нет встречного ветра от верхней кромки.
+   // Ветер снизу начинается раньше, чем подхватит: пепел видно, пока огонёк ещё падает.
+   const snizu=F==='podyom'?1-ss(POD1+.2,POD1+POD2,D.t):F==='sryv'&&!i?ss(40,150,o.y-p.y):0;
+   v.vverh=sled(v.vverh,snizu,dt,snizu?8:2.6);
+   // Ниже кромки встречного ветра нет.
    const near=p ? ss(530,115,p.x-o.x)*(1-ss(128,360,o.y-p.y)) : 0;
-   const local=p?potok(D,i)*near:0;
-   const end=D.faza==='fin'||D.faza==='konec';
-   const sryv=D.faza==='sryv'||D.faza==='vozvrat'||D.faza==='polka';
-   const air=sryv ? 0 : flying ? (D.vtoroi ? .88 : .88*max(0,potok(D,i))) : local;
+   const local=F==='oblomok'?potok(D,i):p?potok(D,i)*near:0;
+   const end=F==='spusk'||F==='konec';
+   const sryv=F==='sryv'||F==='gibel'||F==='podyom';
+   const rovno=D.vtoroi||p?.obl&&D.t>.5;
+   const air=sryv ? 0 : end ? .62 : flying ? (rovno ? .88 : .88*(p.nyrok?-1:max(0,potok(D,i)))) : local;
    v.wind=sled(v.wind,air,dt,sryv?19:air*v.wind<0?5.8:12.5);
    v.drift+=dt*v.wind;
-   if(end)return 0;
-   const a=clock(D.chasy,min(2,i));
+   // К концу спуска пламя выпрямляется: в главе V оно прямое.
+   if(end)return v.nak=sled(v.nak,.6*(1-ss(.5,V_VETRE-.35,F==='konec'?9:D.t)),dt,8);
+   if(F==='podyom')return v.nak=sled(v.nak,0,dt,8);
+   const a=clock(D.chasy,TAKTY[i]||TAKTY[0]);
    const wobble=.052*sin(TAU*23*a/loop)+.055*cos(TAU*9*a/loop);
-   return flying ? .67+.16*clamp(o.vy/180,-1,1) :
+   return v.nak=flying ? (p.nyrok&&!D.vtoroi ? sled(v.nak,-.5,dt,9) : (p.nyrok?sled(v.nak,.67,dt,7):.67+.16*clamp(o.vy/180,-1,1))) :
      clamp(o.vx/760,-.5,.4)+(.79+wobble)*v.wind+.027*sin(TAU*13*a/loop);
  }
  return {start,shag,mir};
@@ -590,8 +718,7 @@ function zvukVetra(sound) {
     if(t<next)return;
     next=t+.04;
     const amp=abs(v.wind), s=amp*(.92+.08*cos(D.T*7.2));
-    const fin=D.faza==='fin'||D.faza==='konec';
-    const base=fin?0:1;
+    const base=D.faza==='spusk'?1-.75*ss(1,V_VETRE,D.t):D.faza==='konec'?.2:1;
     const target=(param,value,k)=>param.setTargetAtTime(value,t,k);
     if(pan)target(pan.pan,.28*v.wind,.19);
     const layer=(i,f,g,k)=>{
@@ -619,6 +746,7 @@ function chasticy(A, nx, ny, L, top, dx, dy, D, veter, bryzgi, naklon, scale) {
 }
 
 
+const uKamnya = D => D.i===0 && D.faza==='sklon' && abs(D.o.x-KAMEN.x)<165;
 // Единый проход рендера для вылета, посадки и управляемого спуска.
 function panorama() {
   const noli = new Uint32Array(4);
@@ -631,22 +759,24 @@ function panorama() {
     const L=Math.round(cx/dx-nx*.5)*dx, top=Math.round(cy/dy-ny*.5)*dy;
     const cel=gl.getParameter(gl.FRAMEBUFFER_BINDING), u=S.u;
     if(!A||A.length!==nx*ny*4) A=new Uint8Array(nx*ny*4);
-    if(!B||B.length!==nx*8) B=new Float32Array(nx*8);
-    profil(B,nx,L,dx,cx);
+    if(!B||B.length!==nx*12) B=new Float32Array(nx*12);
+    profil(B,nx,L,dx,cx,D);
     chasticy(A,nx,ny,L,top,dx,dy,D,veter,bryzgi,tilt,scale);
     S.razmer(I.cols,I.rows);
     gl.useProgram(S.p);
     gl.activeTexture(gl.TEXTURE8);gl.bindTexture(gl.TEXTURE_2D,S.tA);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,nx,ny,0,gl.RGBA,gl.UNSIGNED_BYTE,A);
     gl.activeTexture(gl.TEXTURE9);gl.bindTexture(gl.TEXTURE_2D,S.tB);
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,nx,2,0,gl.RGBA,gl.FLOAT,B);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,nx,3,0,gl.RGBA,gl.FLOAT,B);
     gl.uniform1i(u.uAsh,8); gl.uniform1i(u.uRel,9); gl.uniform1i(u.uH,ny);
     gl.uniform4f(u.uCam,L,top,dx,dy);
-    const o=D.o, propal=D.faza==='vozvrat';
-    gl.uniform4f(u.uIskra,o.x,o.y-.026*900*scale,propal?0:900*scale,.056*sin(tilt));
-    gl.uniform2f(u.uSvetIskry,I.t,1);
-    const vidno = propal ? 1-ss(.12,.7,D.t) : (D.faza==='povtor' && D.i>0 ? ss(0,.27,D.t) : 1);
-    gl.uniform4f(u.uSky,cy+35,ss(-610,KRAI_X,cx),D.T,vidno);
+    const o=D.o, F=D.faza, gib=F==='gibel', gas=gib?1-ss(.1,.95,D.t):F==='povtor'?ss(0,POVTOR,D.t):1, propal=gas<=0;
+    gl.uniform4f(u.uIskra,o.x,o.y-.026*900*scale,propal?0:900*scale*(.45+.55*gas),.056*sin(tilt));
+    gl.uniform2f(u.uSvetIskry,I.t,.25+.75*gas);
+    const vidno = gib ? 1-.94*ss(.35,1.15,D.t) : F==='povtor' && D.i>0 ? .06+.94*ss(0,POVTOR,D.t) : 1;
+    // к полю хребты уходят вверх: огонёк опускается ниже них
+    const nizhe=max(0,cy-(vid.krai ?? 1e9));
+    gl.uniform4f(u.uSky,cy+35-.8*nizhe,ss(-610,KRAI_X,cx),D.T,vidno);
     gl.bindFramebuffer(gl.FRAMEBUFFER,S.fbo);gl.clearBufferuiv(gl.COLOR,0,noli);
     gl.drawArrays(gl.TRIANGLES,0,3);
     gl.bindFramebuffer(gl.FRAMEBUFFER,cel);gl.useProgram(S.raz);
@@ -660,6 +790,12 @@ function panorama() {
     } else gl.uniform1i(fon,7);
     gl.uniform1f(fontan,krater?.sila ?? 0);
     gl.drawArrays(gl.TRIANGLES,0,3);
+    // камень виден и в конце вулкана: склон там рисует этот же проход
+    if (D.i===0) {
+      const X=x=>(x-L)/dx*I.cw*.5, Y=y=>(ny-(y-top)/dy)*I.ch*.25, k=I.cw*.5/dx;
+      stela(gl,I,{x:X(KAMEN.x),y:Y(pol(0,KAMEN.x)),w:KAMEN.w*k,h:KAMEN.h*k},{t:I.t,ryadom:!krater&&uKamnya(D),zerno:2.3,
+        iskra:[X(o.x),Y(o.y-.026*900*scale),propal?0:900*scale*k,.056*sin(tilt)]});
+    }
     return true;
   };
 }
@@ -682,7 +818,7 @@ export function sklonVulkana() {
 // Клавиши и касания снимаются при выходе, в том числе при переходе из панели разработчика.
 export function upravlenie(G, svet=false) {
   const keys={ArrowLeft:-1, KeyA:-1, ArrowRight:1, KeyD:1};
-  if(svet) keys.Space=0;
+  if(svet) Object.assign(keys,{Space:0,ArrowDown:0,KeyS:0});   // пригнуться
   const kl=new Set(), pal=new Map();
   const blur=()=>{kl.clear();pal.clear();};
   const sl={
@@ -692,11 +828,15 @@ export function upravlenie(G, svet=false) {
     pointerdown(e){if(!e.target.closest('#ask,#snd,#razrab,#zagruzka,button')) pal.set(e.pointerId,e.clientX);},
     pointermove(e){if(pal.has(e.pointerId)) pal.set(e.pointerId,e.clientX);},
     pointerup:e=>pal.delete(e.pointerId),pointercancel:e=>pal.delete(e.pointerId),
-    contextmenu(e){if(!e.target.closest('#razrab'))e.preventDefault();},blur
+    contextmenu(e){if(!e.target.closest('#razrab'))e.preventDefault();},
+    blur(e){if(e.target===window)blur();}      // с capture сюда доходит и blur кнопки ♪: палец на экране при этом не отпущен
   };
   for (const [k,f] of Object.entries(sl)) addEventListener(k,f,true);
-  return { kl, blur, stop(){for(const [k,f] of Object.entries(sl))removeEventListener(k,f,true);blur();},
-    svet(){return kl.has('Space') || Array.from(pal.values()).some(x=>x<G.view().VW*.5);},
+  return { kl, blur,
+    // то, что держат на переходе между главами, следующая глава принимает как есть
+    nazhato:()=>({kl:[...kl],pal:[...pal]}), vzyat(n){for(const k of n?.kl??[])if(Object.hasOwn(keys,k))kl.add(k);for(const [i,x] of n?.pal??[])pal.set(i,x);},
+    stop(){for(const [k,f] of Object.entries(sl))removeEventListener(k,f,true);blur();},
+    svet(){return kl.has('Space') || kl.has('ArrowDown') || kl.has('KeyS') || Array.from(pal.values()).some(x=>x<G.view().VW*.5);},
     dir(){
       let d=0; for(const key of kl) d+=keys[key];
       if(d||!pal.size) return Math.sign(d);
@@ -709,7 +849,7 @@ export function upravlenie(G, svet=false) {
 export function sozdat(G,iz) {
   const zv=iz.zv, input=upravlenie(G), coarse=matchMedia('(pointer:coarse)').matches;
   const st={uroven:0,faza:'sklon',konec:false,oshibka:'',T:0};
-  let D, cx, cy, tilt=0, bryzgi=[], veter, vid, opyt, aktivno=true;
+  let D, cx, cy, kraj, utopil=false, tilt=0, bryzgi=[], veter, vid, opyt, aktivno=true;
   const veterZvuk=zvukVetra(G.sound);
   let oporaX = .46, oporaY;
   const pod=(msg,sec=3.1)=>iz.podpis(msg,sec,vid.port ? 0.117:.079);
@@ -720,23 +860,26 @@ export function sozdat(G,iz) {
     const k1=min(VH/900,VW/1110);
     const vhod=D.i===0?ss(0,1.9,D.T):1;
     const K=mix(k0,k1,vhod), Wv=VW/K, Hv=VH/K, o=D.o;
-    const fin=D.faza==='fin'||D.faza==='konec', udal=fin?ss(0,2.4,D.t):0;
-    const p=PROLET[D.i], letit=D.faza==='polet';
-    const padaet=D.faza==='polka'||D.faza==='vozvrat'||D.faza==='sryv';
-    const z=letit||padaet ? ss(p.x,p.x+325,o.x) : 0;
+    const F=D.faza, vniz=F==='spusk'?ss(0,1.7,D.t):F==='konec'?1:0;       // к полю: огонёк выше середины, видно, что внизу
+    const p=D.ot, letit=F==='polet', temno=F==='gibel'&&D.t>1.25;         // пока темно, камера возвращается на край
+    const padaet=F==='podyom'||F==='gibel'||F==='sryv';
+    const z=letit||padaet ? ss(p.x,p.x+325,o.x) : .86*vniz;
     const sledX=o.x+min(Wv*.235,350)*(1-.93*z);
-    const x=mix(START[0]+(.5-oporaX)*Wv,sledX,vhod)+udal*.042*Wv;
+    const kx=PROLET[D.i]?.x-DO_KRAYA;
+    const x=temno?kx+min(Wv*.235,350):mix(START[0]+(.5-oporaX)*Wv,sledX,vhod);
     let y=o.y+.027*Hv;
     if (letit) y=mix(p.y+.027*Hv,o.y+.054*Hv,ss(p.y-40,p.y+190,o.y));
     if (padaet) y=p.y+min(415,.06*Hv+.65*max(0,o.y-p.y));
-    y=mix(pol(0,START[0])+Hv*((oporaY ?? (port ? .44:.35))-.5),y,vhod)+udal*.07*Hv;
-    cx=srazu?x:sled(cx,x,dt,fin?2.4:5.7);
+    if (temno) y=pol(D.i,kx)+.027*Hv;
+    y=mix(pol(0,START[0])+Hv*((oporaY ?? (port ? .44:.35))-.5),y,vhod)+vniz*.10*Hv;
+    cx=srazu?x:sled(cx,x,dt,5.7);
     cy=srazu?y:sled(cy,y,dt,4.6);
-    vid={K,Wv,Hv,port,cx,cy,scale:mix(port?1.61:1,port?1.52:1,vhod)};
+    if(!vniz) kraj=cy;
+    vid={K,Wv,Hv,port,cx,cy,krai:kraj,scale:mix(port?1.61:1,port?1.52:1,vhod)};
   }
   function naUroven(i) {
     oporaX = .46; oporaY = undefined;
-    D=nachalo(clamp(i,0,2)); st.uroven=D.i; st.konec=false; st.faza=D.faza; st.T=0;
+    D=nachalo(clamp(i,0,PROLET.length-1)); st.uroven=D.i; st.konec=false; st.faza=D.faza; st.T=0;
     tilt=0; veter=poryvy.start(D); bryzgi=[]; opyt={};
     iz.ubrat(); input.blur(); kamera(0,true);
   }
@@ -752,22 +895,25 @@ export function sozdat(G,iz) {
       iz.ubrat(); iskry(8); zv.shum(.34,960,135,.075,'bandpass');
     } else if(im==='sklon' && D.o.vx>0) {
       iskry(29); zv.ton(144,58,.27,.15); zv.shum(.42,1220,170,.15);
-      zv.ton(510,760,.38,.032);
+      iz.muz?.sob('posadka') || zv.ton(510,760,.38,.032);
     } else if(im==='otbros') {
       zv.shum(.76,1680,220,.13,'bandpass');
-      pod('Пережди встречный ветер.',2.4);
-    } else if(im==='polka') {
-      iskry(24); zv.shum(1.18,190,1540,.12,'bandpass');
-      pod('Шагай в начале порыва.',3.1);
-    } else if(im==='vozvrat') {
-      iskry(32); zv.smert();
+      pod(D.i===3?'Отпусти - провалишься под ветер.':'Пережди встречный ветер.',2.4);
+    } else if(im==='podyom') {
+      iskry(20); zv.shum(1.9,150,1500,.17,'bandpass');
+      pod(D.i||opyt.vernul?'Шагай в начале порыва.':'Ветер вернул тебя. Дальше не вернёт.',3.1); opyt.vernul=true;
+    } else if(im==='oblomok') {
+      iskry(24); zv.ton(104,46,.62,.17); zv.shum(2.6,260,64,.12,'lowpass');
+      iz.muz?.sob('oblomok');
+      pod('Он тонет. Уходи с порывом.',2.2); utopil=true;
+    } else if(im==='gibel') {
+      iz.ubrat(); iskry(32); zv.smert();
     } else if(im==='povtor') {
       zv.rozhd(); iskry(15);
-      if(D.i) pod('Шагай в начале порыва.',2.35);
-    } else if(im==='fin') {
-      iz.ubrat(); iskry(12); zv.shum(2.4,630,80,.08);
-    } else if(im==='konec'&&!st.konec) {
-      st.konec=true; input.blur(); iz.konec();
+      if(D.i) pod(D.i===3?'Отпусти в прыжке, внизу держи снова.':D.i===4?(utopil?'Обломок тонет. Уходи с первым порывом.':'Не долети дальше обломка.'):'Шагай в начале порыва.',2.6);
+      utopil=false;
+    } else if(im==='spusk') {
+      iz.ubrat(); iskry(22); zv.shum(3.4,420,120,.10,'bandpass',.7); zv.ton(98,147,1.6,.03);
     }
   }
   const odin=(key,cond,msg,sek)=>{
@@ -778,7 +924,7 @@ export function sozdat(G,iz) {
     if(!aktivno||dt<=0) return;
     dt=min(dt,.085);
     shagVetra(D,dt,input.dir(),!!iz.opt.bessmert);
-    st.T=D.T; st.uroven=min(2,D.i); st.faza=D.faza;
+    st.T=D.T; st.uroven=min(PROLET.length-1,D.i); st.faza=D.faza;
     const o=D.o;
     tilt=poryvy.shag(veter,D,dt);
     veterZvuk.shag(veter,D);
@@ -787,6 +933,8 @@ export function sozdat(G,iz) {
     for(const e of bryzgi){ e.t+=dt;e.x+=e.vx*dt;e.y+=e.vy*dt;e.vy+=458*dt; }
     bryzgi=bryzgi.filter(e=>e.t<.67);
     if(st.konec)return;
+    // Поле ещё собирается - ветер несёт дальше: на переходе ничего не должно замереть.
+    if(D.faza==='konec' && (!iz.sledGotov || iz.sledGotov() || D.t>9)) { st.konec=true; iz.konec(); return; }
     if(D.faza==='sklon') {
       if(!D.i) {
         odin('glava',D.T>.21,'IV. Спуск по ветру',2.4);
@@ -795,7 +943,9 @@ export function sozdat(G,iz) {
       }
       if(D.i===1) odin('vstrecha',D.t>.12,'Пережди встречный ветер.',3.75);
       if(D.i===2) odin('dva',D.t>.13,coarse?'Вторая струя — держи справа.':'Держи → для второй струи.',3.65);
-      if(D.i===3) odin('tropa',D.t>.18,'Ветер стихает.',2.5);
+      if(D.i===3) odin('nyrok',D.na===3&&D.t>.5,'Шагни и отпусти. Внизу держи снова.',4.2);
+      if(D.i===4) odin('oblomok',D.t>.3,coarse?'Над обломком притормози - держи слева.':'Над обломком притормози.  ←',4);
+      if(D.i===POSL) odin('krai',D.t>.18,'Последний край. Дальше несёт ветер.',2.6);
     }
   }
   const risovat = panorama();
@@ -803,8 +953,13 @@ export function sozdat(G,iz) {
     kamera(0);
     risovat(gl,I,vid,D,veter,bryzgi,tilt);
   }
-  naUroven(iz.uroven || 0);
+  naUroven(iz.uroven || 0); if (iz.derzhu) input.vzyat(iz.derzhu());
   if (iz.krater) { oporaX=iz.krater.x; oporaY=iz.krater.y; kamera(0,true); }
-  return {st,kl:input.kl,shag,draw,naUroven,stop(){aktivno=false;veterZvuk.stop();input.stop();},vKadr:()=>kamera(0,true),
-    get D(){return D;}, get vid(){return vid;}};
+  return {st,kl:input.kl,nazhato:input.nazhato,shag,draw,naUroven,stop(){aktivno=false;veterZvuk.stop();input.stop();},vKadr:()=>kamera(0,true),
+    kamen() {
+      if (D.i||D.faza!=='sklon'||D.T<1.2) return null;
+      const {VW,VH}=G.view(), {K}=vid, x=VW*.5+(KAMEN.x-cx)*K;
+      return x<-KAMEN.w*K?null:{k:'veter',x,y:VH*.5+(pol(0,KAMEN.x)-cy)*K,w:KAMEN.w*K,h:KAMEN.h*K,ryadom:uKamnya(D),stoit:abs(D.o.vx)<20};
+    },
+    get D(){return D;}, get vid(){return vid;}, get poryv(){const q=PROLET[D.i],p=D.uObl?q?.obl:q;return p?.period?{a:((D.uObl?D.chasyO:D.chasy)+p.sdvig)%p.period,period:p.period,por:p.por}:null;}};
 }
