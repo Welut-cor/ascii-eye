@@ -1,0 +1,50 @@
+// Музыка вершины (черновик) и звуки. Музыку собирает _igra/muzyka/vershina.py, звуки - те же, что в бою (boj_zvuki.py), движок - muzyka.js.
+// Наверху тихо: струнные и далёкий хор. Выбрали Блика - злодей в последний раз играет украденную мелодию и рассыпается на предпоследней ноте.
+// Последняя нота (ля) звучит один раз за игру: Блик вернулся в зрачок (T.doletel в vershina.js и DOLETEL в vershina.py - одна и та же секунда).
+import { clamp } from './muzyka-obshee.js';
+import { ZV } from './muzyka-boj.js';
+
+const GR = 1.5, PROSH = 1.6, POLET = 21, RASSYP = 20.4;      // начало прощания, длина полёта, когда он рассыпается - T в vershina.js
+const PROMEZH = 0.05;
+
+export const vershina = {
+  im: 'vershina',
+  fazy: ['vershina'],
+  petli: { fon: 24 },
+  odin: ['zvuki', 'prosh', 'konec'],
+  sozdat(d) {
+    const { mir, k, sygrat } = d, nol = () => ({ D: null, im: '', z: null, t0: 0, p0: 0, sdulsya: false, zvuki: [] }), m = nol();
+    const zamolk = (z, tau) => { if (z?.g && !z.vse) { z.g.gain.setTargetAtTime(0, d.c.currentTime, tau); z.s.stop(d.c.currentTime + 8 * tau); } };
+    const zvuk = (im, { gr = 1.5, pan = 0, cherez = 0, n = 0, dl: dl_ } = {}) => { const [ot, dl] = ZV[im], z = sygrat('zvuki', { kuda: 'zvuki', gr, pan: clamp(pan, -0.8, 0.8), ot: ot + n * (dl + PROMEZH), dl: dl_ || dl, kogda: cherez ? d.c.currentTime + cherez : 0 }); if (z) m.zvuki = [...m.zvuki.filter((q) => !q.vse), z]; return !!z; };
+    const sob = (im, D) => {
+      if (!d.est('zvuki')) return false;
+      if (im === 'podem') return zvuk('vverh', { gr: 1.2 });
+      if (im === 'zlo') return zvuk('glaza', { gr: 1.2 });
+      if (im === 'cepi') { for (let i = 0; i < 4; i++) zvuk('cep', { gr: 1.3 - 0.2 * i, n: i, cherez: 0.07 * i, pan: 0.5 }); return zvuk('lyazg', { gr: 1.4, pan: 0.5 }); }
+      if (im === 'rassyp') return zvuk('zubec', { gr: 1.4 });
+      if (im === 'drozh') { zvuk('kamen', { gr: 0.9, cherez: 0.5, pan: -0.5 }); zvuk('kamen', { gr: 1, n: 1, cherez: 1.4, pan: 0.6 }); zvuk('kamen', { gr: 1.2, n: 2, cherez: 2.3, pan: -0.3 }); return zvuk('prolom', { gr: 1.1 }); }
+      if (im === 'polet') { zvuk('kamen', { gr: 1, n: 3, cherez: 0.8, pan: 0.6 }); zvuk('kamen', { gr: 0.8, n: 4, cherez: 2.1, pan: -0.6 }); return zvuk('prolom', { gr: 1.3 }); }
+      if (im === 'isp' || im === 'lozh') return zvuk('snova', { gr: 1.4 });
+      if (im.startsWith('ryadom')) return zvuk('lyazg', { gr: im === 'ryadom3' ? 0.8 : 0.35, pan: [-0.6, -0.3, 0.3, 0.6][+im[6]] });
+      return im === 'nota' && m.im === 'konec' && !!m.z;      // нота уже в записи; без неё сыграют запасные тоны
+    };
+    const nado = (D) => D.faza === 'isp' && D.T >= PROSH - 0.02 && D.T < RASSYP + 2.4 ? ['prosh', D.T - PROSH] : D.faza === 'polet' ? ['konec', D.T] : D.faza === 'titry' ? ['konec', D.T + POLET] : null;
+    const shag = () => {
+      const D = mir.scena()?.D; if (!D) return; const sej = d.c.currentTime, gromko = d.gromko, F = D.faza;
+      if (m.D !== D) { zamolk(m.z, 0.05); Object.assign(m, nol(), { D }); }
+      const f = d.petli?.fon; if (f) k(f.g.gain, GR * (F === 'podem' ? 0.4 : F === 'vid' ? 1 : ['zlo', 'dary', 'vybor'].includes(F) ? 0.75 : F === 'lozh' ? 0.25 : 0), F === 'isp' ? 0.5 : 1.1);
+      const n = nado(D);
+      if (n && d.est(n[0])) {
+        const zapazd = Math.min(0.06, d.c.outputLatency || d.c.baseLatency || 0), raz = n[1] + zapazd - (m.p0 + sej - m.t0);
+        if (m.im !== n[0] || (!m.z && !m.sdulsya) || (m.z && !m.sdulsya && Math.abs(raz) > 0.18)) {
+          const kogda = sej + 0.02, ot = Math.max(0, n[1] + 0.02 + zapazd), z = m.sdulsya && m.im === n[0] ? null : sygrat(n[0], { kuda: 'gluho', gr: GR, ot, kogda, vverh: n[1] < 0.2 ? 0 : 0.15, hvost: 1.5 });
+          if (z) { zamolk(m.z, 0.05); Object.assign(m, { im: n[0], z, t0: kogda, p0: ot, sdulsya: false }); }
+        }
+        // он рассыпается: орган теряет воздух, как в бою при гибели огонька
+        if (F === 'isp' && D.T > RASSYP && m.z && !m.sdulsya) { m.sdulsya = true; const p = m.z.s.playbackRate, g = m.z.g.gain; p.setValueAtTime(1, sej); p.exponentialRampToValueAtTime(0.5, sej + 1.6); g.setTargetAtTime(0, sej + 0.25, 0.45); m.z.s.stop(sej + 3.4); }
+      } else if (!n && m.z && F !== 'isp') { zamolk(m.z, 0.3); Object.assign(m, { z: null, im: '', sdulsya: false }); }
+      d.gul = F === 'polet' || F === 'titry' ? 1 - gromko : 1 - 0.5 * gromko; d.serdce = 1 - gromko;
+    };
+    return { m, shag, sob, vyhod: () => Object.assign(m, nol()) };
+  },
+};
