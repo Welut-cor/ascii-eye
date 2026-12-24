@@ -1,9 +1,13 @@
-// Музыка вершины (черновик) и звуки. Музыку собирает _igra/muzyka/vershina.py, звуки - те же, что в бою (boj_zvuki.py), движок - muzyka.js.
+// Музыка вершины (черновик) и звуки. Музыку собирает _igra/muzyka/vershina.py, звуки - те же, что в бою, и свои (vershina_zvuki.py), движок - muzyka.js.
 // Наверху тихо: струнные и далёкий хор. Выбрали Блика - злодей в последний раз играет украденную мелодию и рассыпается на предпоследней ноте.
 // Ложные концы играет орган (решение пользователя): та же украденная мелодия, и она снова обрывается на си.
 // Последняя нота (ля) звучит один раз за игру: Блик вернулся в зрачок (T.doletel в vershina.js и DOLETEL в vershina.py - одна и та же секунда).
 import { clamp } from './muzyka-obshee.js';
-import { ZV } from './muzyka-boj.js';
+import { ZV as BOJ } from './muzyka-boj.js';
+
+// свои звуки: огонёк подошёл к короне, к огням, к Блику; корона собирается (у денег - цепь из боя). Таблицу печатает vershina_zvuki.py
+const SVOI = { uVlast: [73.95, 2.8, 1], uOgni: [76.8, 2.8, 1], uBlik: [79.65, 3.0, 1], sobir: [82.7, 4.0, 1] }, ZV = { ...BOJ, ...SVOI };
+const DAR = [['lyazg', 0.35, -0.6], ['uVlast', 1.2, -0.3], ['uOgni', 1.05, 0.3], ['uBlik', 0.85, 0.45]];
 
 const GR = 1.5, PROSH = 1.6, POLET = 21, RASSYP = 20.4, POSLE = 4.8;      // начало прощания, длина полёта, когда он рассыпается, конец «Власти» - T в vershina.js
 const STYK = [5, 8.6, 4.4];      // ложный конец: до этой секунды звучит вступление (ob0..2, башня издалека), дальше сам конец
@@ -15,7 +19,7 @@ export const vershina = {
   petli: { fon: 24 },
   odin: ['zvuki', 'prosh', 'konec', 'zoloto', 'vlast', 'uvazh', 'vlastk', 'ob0', 'ob1', 'ob2'],
   sozdat(d) {
-    const { mir, k, sygrat } = d, nol = () => ({ D: null, im: '', z: null, t0: 0, p0: 0, sdulsya: false, zvuki: [] }), m = nol();
+    const { mir, k, sygrat } = d, nol = () => ({ D: null, im: '', z: null, t0: 0, p0: 0, sdulsya: false, zvuki: [], dar: null }), m = nol();
     const zamolk = (z, tau) => { if (z?.g && !z.vse) { z.g.gain.setTargetAtTime(0, d.c.currentTime, tau); z.s.stop(d.c.currentTime + 8 * tau); } };
     const zvuk = (im, { gr = 1.5, pan = 0, cherez = 0, n = 0, dl: dl_ } = {}) => { const [ot, dl] = ZV[im], z = sygrat('zvuki', { kuda: 'zvuki', gr, pan: clamp(pan, -0.8, 0.8), ot: ot + n * (dl + PROMEZH), dl: dl_ || dl, kogda: cherez ? d.c.currentTime + cherez : 0 }); if (z) m.zvuki = [...m.zvuki.filter((q) => !q.vse), z]; return !!z; };
     const sob = (im, D) => {
@@ -37,10 +41,11 @@ export const vershina = {
       if (im === 'kolco') return zvuk('stolb', { gr: 1.4 });
       if (im === 'sborka') { for (let i = 0; i < 7; i++) zvuk('plita', { gr: 0.7 + 0.07 * i, n: i % 5, cherez: 0.05 + 0.26 * i, pan: 0.5 * (-1) ** i }); return true; }
       if (im === 'vzryv') { gremit(6, 0.36, 1); zvuk('stolb', { gr: 1.4 }); return zvuk('prolom', { gr: 1.4 }); }
-      if (im === 'korona') { zvuk('lyazg', { gr: 1.3 }); return zvuk('plita', { gr: 1.3 }); }
+      if (im === 'sobir') return zvuk('sobir', { gr: 1.5 });
+      if (im === 'korona') return true;      // звон уже внутри sobir, аккорд - в музыке
       if (im === 'pojman') { zvuk('pogas', { gr: 1.1, cherez: 0.15 }); return zvuk('popal', { gr: 1.4 }); }
       if (im === 'begun' || im === 'ushyol') return true;
-      if (im.startsWith('ryadom')) return zvuk('lyazg', { gr: im === 'ryadom3' ? 0.8 : 0.35, pan: [-0.6, -0.3, 0.3, 0.6][+im[6]] });
+      if (im.startsWith('ryadom') || im === 'otoshel') { zamolk(m.dar, 0.18); m.dar = null; if (im === 'otoshel') return true; const [n, gr, pan] = DAR[+im[6]], da = zvuk(n, { gr, pan }); if (da) m.dar = m.zvuki.at(-1); return da; }
       return im === 'nota' && m.im === 'konec' && !!m.z;      // нота уже в записи; без неё сыграют запасные тоны
     };
     const nado = (D) => D.faza === 'isp' && D.T >= PROSH - 0.02 && D.T < RASSYP + 2.4 ? ['prosh', D.T - PROSH] : D.faza === 'polet' ? ['konec', D.T] : D.faza === 'titry' ? ['konec', D.T + POLET] : D.faza === 'kon' ? (D.k.kon ? ['vlastk', D.T - D.k.kon + POSLE] : D.T < STYK[D.vybor] ? ['ob' + D.vybor, D.T] : [['zoloto', 'vlast', 'uvazh'][D.vybor], D.T - STYK[D.vybor]]) : null;
