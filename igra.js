@@ -159,7 +159,7 @@ export const NEDOSHLI = ['Те, кто не дошёл', 'Второй разр�
 export const VETER = ['Спуск по ветру', 'Встречный ветер', 'Две струи', 'Нырок', 'Обломок'];
 export const LESTNICA = ['Лестница', 'Середина', 'Верх'];   // глава VI: места lestnica.js (для панели)
 export const BOJ = ['Орган', 'Клавиши', 'Взгляд', 'Цепи', 'Пепел и ветер', 'Дезинтеграция', 'Пролом'];   // глава VII: места boj.js (для панели)
-export const VERSHINA = ['Подъём', 'Вид на путь', 'Злодей', 'Выбор', 'Желание', 'Полёт', 'Титры'];   // вершина - черновик: места vershina.js (для панели)
+export const VERSHINA = ['Подъём', 'Вид на путь', 'Злодей', 'Выбор', 'Желание', 'Полёт', 'Титры', 'Богатство', 'Власть', 'Уважение'];   // вершина: места vershina.js (для панели)
 const MAXK = 12, MAXI = 14;
 // вид на время игры (решение пользователя 16.12): «Кровь», все знаки Брайлем, почти самый мелкий знак (4 - самый),
 // остальное - как по умолчанию у сайта. Настройки посетителя не затираются и возвращаются при выходе.
@@ -1316,9 +1316,8 @@ export async function start(G, iz = {}) {
   };
 
   // Вход в главу: модуль -> шейдер -> первый кадр -> управление.
-  // Вершина - черновик: из боя на неё ведёт только ?vershina в адресе, обычная игра кончается вопросом после пролома
   const vershina = { im: 'vershina', k: 'versh', sboj: 'Вершина не загрузилась.', ot: PAUT.length + VULK.length + VETER.length + NEDOSHLI.length + LESTNICA.length + BOJ.length };
-  const boj = { im: 'boj', k: 'boj', sboj: 'Зал с органом не загрузился.', ot: PAUT.length + VULK.length + VETER.length + NEDOSHLI.length + LESTNICA.length, sled: q.has('vershina') ? vershina : null };
+  const boj = { im: 'boj', k: 'boj', sboj: 'Зал с органом не загрузился.', ot: PAUT.length + VULK.length + VETER.length + NEDOSHLI.length + LESTNICA.length, sled: vershina };
   const lestnica = { im: 'lestnica', k: 'lestnica', sboj: 'Лестница не загрузилась.', ot: PAUT.length + VULK.length + VETER.length + NEDOSHLI.length, sled: boj };
   const ugli = { im: 'ugli', k: 'ugli', sboj: 'Поле не загрузилось.', ot: PAUT.length + VULK.length + VETER.length, sled: lestnica };
   const veter = { im: 'veter', k: 'veter', sboj: 'Спуск не загрузился.', ot: PAUT.length + VULK.length, sled: ugli };
@@ -1371,7 +1370,7 @@ export async function start(G, iz = {}) {
   };
   const konecEtapa = () => {
     if (etap.modul.sled) return kEtapu(etap.modul.sled.ot, true);
-    const text = etap.modul === vershina ? 'Конец. Сыграть ещё раз?' : 'Над тобой - вершина. Сыграть ещё раз?';
+    const text = 'Конец. Сыграть ещё раз?';
     podpis(text, 0, R.port ? 0.86 : 0.88); btns('Ещё раз', 'Выйти');
     otvet(text).then((y) => y ? zanovo() : vyhod());
   };
