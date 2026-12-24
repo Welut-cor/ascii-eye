@@ -6,13 +6,14 @@ import { clamp } from './muzyka-obshee.js';
 import { ZV } from './muzyka-boj.js';
 
 const GR = 1.5, PROSH = 1.6, POLET = 21, RASSYP = 20.4, POSLE = 4.8;      // начало прощания, длина полёта, когда он рассыпается, конец «Власти» - T в vershina.js
+const STYK = [5, 8.6, 4.4];      // ложный конец: до этой секунды звучит вступление (ob0..2, башня издалека), дальше сам конец
 const PROMEZH = 0.05;
 
 export const vershina = {
   im: 'vershina',
   fazy: ['vershina'],
   petli: { fon: 24 },
-  odin: ['zvuki', 'prosh', 'konec', 'zoloto', 'vlast', 'uvazh', 'vlastk'],
+  odin: ['zvuki', 'prosh', 'konec', 'zoloto', 'vlast', 'uvazh', 'vlastk', 'ob0', 'ob1', 'ob2'],
   sozdat(d) {
     const { mir, k, sygrat } = d, nol = () => ({ D: null, im: '', z: null, t0: 0, p0: 0, sdulsya: false, zvuki: [] }), m = nol();
     const zamolk = (z, tau) => { if (z?.g && !z.vse) { z.g.gain.setTargetAtTime(0, d.c.currentTime, tau); z.s.stop(d.c.currentTime + 8 * tau); } };
@@ -27,14 +28,22 @@ export const vershina = {
       if (im === 'polet') { zvuk('kamen', { gr: 1, n: 3, cherez: 0.8, pan: 0.6 }); zvuk('kamen', { gr: 0.8, n: 4, cherez: 2.1, pan: -0.6 }); return zvuk('prolom', { gr: 1.3 }); }
       if (im === 'isp' || im === 'zhel') return zvuk('snova', { gr: 1.4 });
       if (im === 'gasnet') return zvuk('pogas', { gr: 0.8, pan: 0.5 });
-      if (im === 'kon') { if (D.vybor === 2) return true; zvuk('kamen', { gr: 0.7, cherez: 0.5, pan: 0.5 }); zvuk('kamen', { gr: 0.6, n: 2, cherez: 1.3, pan: -0.5 }); return zvuk('prolom', { gr: 0.7 }); }
+      const gremit = (n_, shag_, gr) => { for (let i = 0; i < n_; i++) zvuk(i % 3 ? 'kamen' : 'plita', { gr: gr * (1 - 0.5 * i / n_), n: i % 5, cherez: 0.15 + shag_ * i, pan: 0.6 * (-1) ** i }); };
+      if (['kon', 'sel', 'ogni', 'vnesh'].includes(im)) return true;
+      if (im === 'zolot') return zvuk('svet', { gr: 0.7 });
+      if (im === 'rushit') { gremit(7, 0.32, 1.1); return zvuk('prolom', { gr: 1.3 }); }
+      if (im === 'treshch') { gremit(8, 0.33, 0.9); return zvuk('prolom', { gr: 0.6 }); }
+      if (im === 'zamerlo') { for (const z of m.zvuki) zamolk(z, 0.08); return zvuk('zamer', { gr: 1.2 }); }
+      if (im === 'kolco') return zvuk('stolb', { gr: 1.4 });
+      if (im === 'sborka') { for (let i = 0; i < 7; i++) zvuk('plita', { gr: 0.7 + 0.07 * i, n: i % 5, cherez: 0.05 + 0.26 * i, pan: 0.5 * (-1) ** i }); return true; }
+      if (im === 'vzryv') { gremit(6, 0.36, 1); zvuk('stolb', { gr: 1.4 }); return zvuk('prolom', { gr: 1.4 }); }
       if (im === 'korona') { zvuk('lyazg', { gr: 1.3 }); return zvuk('plita', { gr: 1.3 }); }
       if (im === 'pojman') { zvuk('pogas', { gr: 1.1, cherez: 0.15 }); return zvuk('popal', { gr: 1.4 }); }
       if (im === 'begun' || im === 'ushyol') return true;
       if (im.startsWith('ryadom')) return zvuk('lyazg', { gr: im === 'ryadom3' ? 0.8 : 0.35, pan: [-0.6, -0.3, 0.3, 0.6][+im[6]] });
       return im === 'nota' && m.im === 'konec' && !!m.z;      // нота уже в записи; без неё сыграют запасные тоны
     };
-    const nado = (D) => D.faza === 'isp' && D.T >= PROSH - 0.02 && D.T < RASSYP + 2.4 ? ['prosh', D.T - PROSH] : D.faza === 'polet' ? ['konec', D.T] : D.faza === 'titry' ? ['konec', D.T + POLET] : D.faza === 'kon' ? (D.k.kon ? ['vlastk', D.T - D.k.kon + POSLE] : [['zoloto', 'vlast', 'uvazh'][D.vybor], D.T]) : null;
+    const nado = (D) => D.faza === 'isp' && D.T >= PROSH - 0.02 && D.T < RASSYP + 2.4 ? ['prosh', D.T - PROSH] : D.faza === 'polet' ? ['konec', D.T] : D.faza === 'titry' ? ['konec', D.T + POLET] : D.faza === 'kon' ? (D.k.kon ? ['vlastk', D.T - D.k.kon + POSLE] : D.T < STYK[D.vybor] ? ['ob' + D.vybor, D.T] : [['zoloto', 'vlast', 'uvazh'][D.vybor], D.T - STYK[D.vybor]]) : null;
     const shag = () => {
       const D = mir.scena()?.D; if (!D) return; const sej = d.c.currentTime, gromko = d.gromko, F = D.faza;
       if (m.D !== D) { zamolk(m.z, 0.05); Object.assign(m, nol(), { D }); }
