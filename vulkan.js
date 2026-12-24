@@ -4,6 +4,7 @@
 // Грузит и ведёт этап igra.js; управление (только влево и вправо), подписи и звук - его же.
 // Файл из двух частей: правила (чистый расчёт, без страницы - его проверяет _igra/proverka/vulkan_raschet.mjs) и картинка
 // (шейдер вырос из макета _igra/vulkan/maket.js). Мир: x - поперёк жерла (0 - ось), y - вверх. Единица - высота экрана ПК / 1.15.
+import { stela } from './kamen.js';
 import { PLAMYA } from './iskra.js';
 import { sloi } from './igra.js';
 import { sklonVulkana } from './veter.js';
@@ -69,6 +70,7 @@ export const vtor = (j, lava) => { const u = TR.ust[j.ust], sd = storona(u); ret
 // купол большого пузыря перед извержением
 export const kupol = (D, x) => (D.puz ? D.puz.r * 0.8 * D.puz.nad * Math.sqrt(Math.max(0, 1 - (x / D.puz.r) ** 2)) : 0);
 
+const KAMEN = { x: -0.505, xPort: -0.375, y: TR.ust[0][1], w: 0.104, h: 0.156 };   // в щели, у выхода на уступ; на телефоне - у самой стены
 // начало с отметки chek: огонёк стоит на её уступе, лава - ниже
 export function nachaloV(chek, N) {
   const i = TR.chek[chek], u = TR.ust[i], sd = storona(u);
@@ -655,8 +657,6 @@ export function sozdat(G, iz) {
   const blur = () => { kl.clear(); pal.length = 0; };
   const cm = (e) => { if (akt && !e.target.closest('#razrab')) e.preventDefault(); };
   const SL = [['keydown', kd], ['keyup', ku], ['pointerdown', pd], ['pointermove', pm], ['pointerup', pu], ['pointercancel', pu], ['contextmenu', cm]];
-  for (const [n, f] of SL) addEventListener(n, f, true);
-  addEventListener('blur', blur);
   const vvod = () => {
     let x = 0; for (const c of kl) x += KEYS[c];
     if (x || !pal.length) return Math.sign(x);
@@ -674,12 +674,12 @@ export function sozdat(G, iz) {
         zv.ton(140, 50, 0.28, 0.24); zv.shum(0.36, 1050, 110, 0.25);
         zv.shum(2.4, 190, 450, 0.055, 'bandpass');
       } else if (im === 'puzyr') { zv.ton(60, 95, 0.6, 0.05); }
-      else if (im === 'struya') { zv.shum(0.6, 500, 2600, 0.09, 'bandpass', 0.7); zv.ton(120, 55, 0.22, 0.14); bryzgi(x, y + 0.01, 16, 0.75); }
+      else if (im === 'struya') { zv.shum(0.6, 500, 2600, 0.09, 'bandpass', 0.7); iz.muz?.sob('struya', x) || zv.ton(120, 55, 0.22, 0.14); bryzgi(x, y + 0.01, 16, 0.75); }
       else if (im === 'chek') { zv.ton(520, 780, 0.22, 0.06, 'triangle'); zv.ton(780, 1040, 0.32, 0.045, 'triangle'); }
       else if (im === 'lava') { pod('Лава поднимается.', 3); zv.ton(42, 60, 1.6, 0.30, 'sawtooth'); zv.shum(1.6, 90, 240, 0.16); tryas = Math.max(tryas, 0.008); }
       else if (im === 'gibel') { st.gibelej++; zv.smert(); bryzgi(x, y + 0.01, 38, 1.05, 0.9); tryas = Math.max(tryas, 0.010); }
-      else if (im === 'kamen') { for (let i = 0; i < 3; i++) setTimeout(() => zv.tresk(1), i * 130); odin('kam', 'Сверху сыплется - сейчас упадёт камень.', 3.2); }
-      else if (im === 'sbit') { zv.shum(0.3, 1800, 200, 0.30); zv.ton(160, 60, 0.25, 0.30); tryas = Math.max(tryas, 0.012); bryzgi(x, y, 10, 0.5, 0.4); }
+      else if (im === 'kamen') { for (let i = 0; i < 3; i++) setTimeout(() => { if (akt) zv.tresk(1); }, i * 130); odin('kam', 'Сверху сыплется - сейчас упадёт камень.', 3.2); }
+      else if (im === 'sbit') { iz.muz?.sob('sbit'); zv.shum(0.3, 1800, 200, 0.30); zv.ton(160, 60, 0.25, 0.30); tryas = Math.max(tryas, 0.012); bryzgi(x, y, 10, 0.5, 0.4); }
       else if (im === 'vsplesk') { zv.shum(0.4, 900, 150, 0.16); zv.ton(90, 45, 0.3, 0.18); bryzgi(x, y + 0.01, 18, 0.9); }
       else if (im === 'kroshka') { zv.shum(0.2, 2200, 600, 0.14); bryzgi(x, y, 8, 0.4, 0.4); }
       else if (im === 'tishina') { tihoT = st.T + 1.5; }
@@ -731,7 +731,7 @@ export function sozdat(G, iz) {
   };
 
   // --- рисование сразу в оба холста; мир -> точки Брайля
-  const oA = new OffscreenCanvas(2, 2), oB = new OffscreenCanvas(2, 2);
+  const oA = document.createElement('canvas'), oB = document.createElement('canvas');      // OffscreenCanvas с 2D есть не на всех телефонах
   const cA = oA.getContext('2d', { alpha: false, willReadFrequently: true }), cB = oB.getContext('2d', { alpha: false, willReadFrequently: true });
   let nx = 2, ny = 2, MX = 1, MY = 1, xL = 0, yB = 0;
   const E = (x, y) => [(x - xL) * MX, ny - (y - yB) * MY];
@@ -788,10 +788,12 @@ export function sozdat(G, iz) {
     }
     // камни: сперва сыплется крошка, потом летит камень
     for (const k of D.kam) {
-      if (k.y == null) { for (let i = 0; i < 9; i++) { const f = (h1(i * 3.3 + k.id) + t * 0.9) % 1; shtrih(k.x + (h1(i * 5.9 + k.id) - 0.5) * 0.07, verh - 0.05 - f * 0.55, 1 + (i % 2), { y: 0.75 - 0.3 * f, t: 0.45, h: 0.1 }); } continue; }
-      krug(k.x, k.y, 0.052, { f: 0.1 }); krug(k.x, k.y, 0.043, { f: 0.50, y: 0.34, t: 0.70, h: 0.12, m: 1 }); krug(k.x - 0.012, k.y + 0.014, 0.014, { f: 0.9, y: 0.55, t: 0.5, m: 0.6 });
-      liniya([[k.x - 0.03, k.y - 0.030], [k.x, k.y - 0.043], [k.x + 0.03, k.y - 0.030]], { f: 1, y: 0.8, h: 0.8, t: 1, g: 0.2 }, 1.2);
-      for (let i = 0; i < 4; i++) shtrih(k.x + (h1(i + k.id) - 0.5) * 0.06, k.y + 0.07 + 0.10 * h1(i * 3 + k.id + Math.floor(t * 20)), 2, { y: 0.5, t: 0.5 });
+      // на высоком экране место, откуда камень начинает падать, видно: рисуем его ещё на подлёте, если над ним нет уступа
+      const ot = lava + 1.15, y = k.y ?? ot + N.vkKamSkor * (N.vkKamPred - k.t);
+      if (k.y == null && (y > verh + 0.06 || TR.ust.some((u) => (k.x - u[0]) * storona(u) > 0 && u[1] > ot - 0.05 && u[1] < y + 0.1))) { for (let i = 0; i < 9; i++) { const f = (h1(i * 3.3 + k.id) + t * 0.9) % 1; shtrih(k.x + (h1(i * 5.9 + k.id) - 0.5) * 0.07, verh - 0.05 - f * 0.55, 1 + (i % 2), { y: 0.75 - 0.3 * f, t: 0.45, h: 0.1 }); } continue; }
+      krug(k.x, y, 0.052, { f: 0.1 }); krug(k.x, y, 0.043, { f: 0.50, y: 0.34, t: 0.70, h: 0.12, m: 1 }); krug(k.x - 0.012, y + 0.014, 0.014, { f: 0.9, y: 0.55, t: 0.5, m: 0.6 });
+      liniya([[k.x - 0.03, y - 0.030], [k.x, y - 0.043], [k.x + 0.03, y - 0.030]], { f: 1, y: 0.8, h: 0.8, t: 1, g: 0.2 }, 1.2);
+      for (let i = 0; i < 4; i++) shtrih(k.x + (h1(i + k.id) - 0.5) * 0.06, y + 0.07 + 0.10 * h1(i * 3 + k.id + Math.floor(t * 20)), 2, { y: 0.5, t: 0.5 });
     }
     // Угли остаются позади на бегу и в полёте. После касания ветер несёт пепел дальше.
     if (vhod() || (D.izv && poDuge() > 0 && !naSkale)) {
@@ -912,6 +914,8 @@ export function sozdat(G, iz) {
       gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, S.tex); gl.uniform1i(S.uP, 7); gl.activeTexture(gl.TEXTURE0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
+    if (!D.izv && yB < KAMEN.y + KAMEN.h) stela(gl, I, { x: (kamX() - xL) * Kd, y: (KAMEN.y - yB) * Kd, w: KAMEN.w * Kd, h: KAMEN.h * Kd },
+      { t: I.t, ryadom: uKamnya(), yark: st.vid, zerno: 5.2, iskra: [(st.iskra[0] - xL) * Kd, (st.iskra[1] - yB) * Kd, st.iskra[2] * Kd, st.iskra[3]], ya: 1 - gib });
     st.ms = st.ms * 0.95 + (performance.now() - n0) * 0.05;
   };
 
@@ -925,9 +929,19 @@ export function sozdat(G, iz) {
     st.uroven = i;
   };
   // Меняется только управление. Сохраняем положение камеры до округления по сетке.
+  // камень с посланием на нижнем уступе, у стены: лава здесь ещё стоит
+  const kamX = () => (port ? KAMEN.xPort : KAMEN.x);
+  const uKamnya = () => D.faza === 'ucheba' && D.o.zhiv && D.o.na === 0;
+  const kamen = () => {
+    if (D.faza !== 'ucheba' && D.faza !== 'hod' && D.faza !== 'podem' || yK > KAMEN.y + KAMEN.h) return null;
+    return { k: 'vulkan', x: (kamX() - xK + Wv / 2) * K, y: G.view().VH - (KAMEN.y - yK) * K, w: KAMEN.w * K, h: KAMEN.h * K, ryadom: uKamnya(), stoit: Math.abs(D.o.vx) < 0.03 };
+  };
   const krater = () => ({
     x: .5 + (OSTANOVKA - xK) / Wv, y: (TR.krat + TR.polka.y - yK) / Hv
   });
   naUroven(iz.uroven || 0);
-  return { st, shag, draw, stop, kl, naUroven, naMesto, krater, vKadr: () => { xK = seredina(); yK = nizKadra(); }, get D() { return D; }, get vid() { return { port, K, Wv, Hv, xK, yK }; } };
+  for (const [n, f] of SL) addEventListener(n, f, true);
+  addEventListener('blur', blur);
+  if (iz.derzhu) { const n = iz.derzhu(); for (const k of n.kl) if (KEYS[k]) kl.add(k); for (const [id, x] of n.pal) pal.push({ id, x }); }
+  return { st, shag, draw, stop, kl, naUroven, naMesto, kamen, krater, doStrui: () => D.sled + N.vkPuzyr, ritm: () => N.vkRitm, vKadr: () => { xK = seredina(); yK = nizKadra(); }, get D() { return D; }, get vid() { return { port, K, Wv, Hv, xK, yK }; } };
 }
