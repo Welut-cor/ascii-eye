@@ -36,7 +36,9 @@ export const vershina = {
       if (['kon', 'ogni', 'vnesh'].includes(im)) return true;
       if (im === 'zolot') return zvuk('svet', { gr: 0.7 });
       if (im === 'rushit' && !D.vybor) return zvuk('osedaet', { gr: 0.8 });      // богатство: башня оседает в монеты
-      if (im === 'rushit') { gremit(7, 0.32, 1.1); return zvuk('prolom', { gr: 1.3 }); }
+      if (im === 'rushit') { gremit(5, 0.24, 0.9); return zvuk('prolom', { gr: 0.8 }); }      // уважение: башня трескается, камни кружат (sborka) и складываются в памятник
+      if (im === 'vstal') { zvuk('plita', { gr: 1.3, n: 2 }); return zvuk('stolb', { gr: 0.8 }); }
+      if (im === 'ugas') return zvuk('pogas', { gr: 0.6 });
       if (im === 'lavina') return zvuk('lavina', { gr: 0.55 });
       if (im === 'sypat') return zvuk('sypletsya', { gr: 0.9, pan: -0.2 });
       if (im === 'zaval') { zvuk('pogas', { gr: 1, cherez: 1.1 }); return zvuk('zavalilo', { gr: 1.15 }); }
