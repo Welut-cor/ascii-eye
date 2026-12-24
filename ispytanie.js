@@ -58,6 +58,8 @@ export function novoe(D, pomosh = false, rnd = Math.random) {
   D.temy = temy.map((t) => t.k);
   return { lzhec, tyoplyj, limit: pomosh ? 4 : 3, zadano: 0, voprosy: vybrat([...put, ...lov], PUT + LOV, rnd) };
 }
+// Назвать лжеца можно только после первого вопроса: угадывать вслепую нельзя (решение пользователя 24.12).
+export const mozhnoNazvat = (I) => I.zadano > 0;
 // Ответы [левый, правый] или null, если вопрос уже задан или вопросы кончились.
 export function sprosit(I, n) {
   const v = I.voprosy[n];
@@ -121,7 +123,7 @@ export function panel(I, iz) {
   const rech = [0, 1].map((i) => { const e = el('div', 'otvet' + (I.tyoplyj === i ? ' t' : '')); e.setAttribute('aria-live', 'polite'); return e; });
   const kto = ['Лжёт левый', 'Лжёт правый'].map((t, i) => {
     const b = el('button', 'kto ' + 'lp'[i], t); b.type = 'button';
-    b.addEventListener('click', () => { if (!zanyat && zhiv) { zanyat = true; obnov(); iz.vybor(i); } });
+    b.addEventListener('click', () => { if (!zanyat && zhiv && mozhnoNazvat(I)) { zanyat = true; obnov(); iz.vybor(i); } });
     return b;
   });
   let zanyat = false, zhiv = true;
@@ -137,9 +139,9 @@ export function panel(I, iz) {
   });
   function obnov() {
     const ost = I.limit - I.zadano;
-    schet.textContent = ost ? 'Вопросов осталось: ' + ost : 'Вопросов больше нет. Кто лжёт?';
+    schet.textContent = !mozhnoNazvat(I) ? 'Сначала задай вопрос. Всего их ' + ost : ost ? 'Вопросов осталось: ' + ost : 'Вопросов больше нет. Кто лжёт?';
     vs.forEach(({ b }, n) => { b.disabled = zanyat || I.voprosy[n].zadan || !ost; b.classList.toggle('zadan', I.voprosy[n].zadan); });
-    kto.forEach((b) => { b.disabled = zanyat; });
+    kto.forEach((b) => { b.disabled = zanyat || !mozhnoNazvat(I); });
     niz.classList.toggle('pora', !ost && !zanyat);
   }
   function zadat(n) {
