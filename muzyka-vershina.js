@@ -5,8 +5,8 @@
 import { clamp } from './muzyka-obshee.js';
 import { ZV as BOJ } from './muzyka-boj.js';
 
-// свои звуки: огонёк подошёл к короне, к огням, к Блику; корона собирается (у денег - цепь из боя). Таблицу печатает vershina_zvuki.py
-const SVOI = { uVlast: [73.95, 2.8, 1], uOgni: [76.8, 2.8, 1], uBlik: [79.65, 3.0, 1], sobir: [82.7, 4.0, 1] }, ZV = { ...BOJ, ...SVOI };
+// свои звуки: огонёк подошёл к короне, к огням, к Блику; корона собирается; башня оседает в монеты, лавина, монеты сыплются, завалило (у денег - цепь из боя). Таблицу печатает vershina_zvuki.py
+const SVOI = { uVlast: [73.95, 2.8, 1], uOgni: [76.8, 2.8, 1], uBlik: [79.65, 3.0, 1], sobir: [82.7, 4.0, 1], osedaet: [86.75, 5.0, 1], lavina: [91.8, 2.6, 1], sypletsya: [94.45, 6.0, 1], zavalilo: [100.5, 5.2, 1] }, ZV = { ...BOJ, ...SVOI };
 const DAR = [['lyazg', 0.35, -0.6], ['uVlast', 1.2, -0.3], ['uOgni', 1.05, 0.3], ['uBlik', 0.85, 0.45]];
 
 const GR = 1.5, PROSH = 1.6, POLET = 21, RASSYP = 20.4, POSLE = 4.8;      // начало прощания, длина полёта, когда он рассыпается, конец «Власти» - T в vershina.js
@@ -33,9 +33,13 @@ export const vershina = {
       if (im === 'isp' || im === 'zhel') return zvuk('snova', { gr: 1.4 });
       if (im === 'gasnet') return zvuk('pogas', { gr: 0.8, pan: 0.5 });
       const gremit = (n_, shag_, gr) => { for (let i = 0; i < n_; i++) zvuk(i % 3 ? 'kamen' : 'plita', { gr: gr * (1 - 0.5 * i / n_), n: i % 5, cherez: 0.15 + shag_ * i, pan: 0.6 * (-1) ** i }); };
-      if (['kon', 'sel', 'ogni', 'vnesh'].includes(im)) return true;
+      if (['kon', 'ogni', 'vnesh'].includes(im)) return true;
       if (im === 'zolot') return zvuk('svet', { gr: 0.7 });
+      if (im === 'rushit' && !D.vybor) return zvuk('osedaet', { gr: 0.8 });      // богатство: башня оседает в монеты
       if (im === 'rushit') { gremit(7, 0.32, 1.1); return zvuk('prolom', { gr: 1.3 }); }
+      if (im === 'lavina') return zvuk('lavina', { gr: 0.55 });
+      if (im === 'sypat') return zvuk('sypletsya', { gr: 0.9, pan: -0.2 });
+      if (im === 'zaval') { zvuk('pogas', { gr: 1, cherez: 1.1 }); return zvuk('zavalilo', { gr: 1.15 }); }
       if (im === 'treshch') { gremit(8, 0.33, 0.9); return zvuk('prolom', { gr: 0.6 }); }
       if (im === 'zamerlo') { for (const z of m.zvuki) zamolk(z, 0.08); return zvuk('zamer', { gr: 1.2 }); }
       if (im === 'kolco') return zvuk('stolb', { gr: 1.4 });
