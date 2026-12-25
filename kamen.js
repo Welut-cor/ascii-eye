@@ -134,7 +134,7 @@ export function sozdatKamen() {
   css.textContent = CSS; okno.setAttribute('role', 'status'); okno.setAttribute('aria-live', 'polite');
   klav.textContent = touch ? 'Коснись камня' : 'E - прочесть';
   document.head.append(css); document.body.append(okno, klav);
-  let kam = null, otkryto = false, chej = '', stoit = 0, sam = false, vdali = 0, srok = 0.5, tychok = null;
+  let kam = null, otkryto = false, chej = '', stoit = 0, sam = false, vdali = 0, srok = 0.5, tychok = null, podp = 0;
   const otkryt = () => {
     if (!kam || otkryto) return;
     const t = KAMNI_TEKST[kam.k]; if (!t) return;
@@ -146,13 +146,13 @@ export function sozdatKamen() {
     otkryto = true; vdali = 0; srok = kam.ryadom ? 0.5 : 7;   // открыл издали - успеть прочесть
     okno.classList.add('vid'); mesto();
   };
-  const zakryt = () => { otkryto = false; okno.classList.remove('vid'); };
+  const zakryt = () => { otkryto = false; podp = 0; okno.classList.remove('vid'); };
   const mesto = () => {
     if (!kam) return;
     const W = innerWidth, H = innerHeight, port = W < H * 0.8;
     const w = okno.offsetWidth, x = Math.max(10, Math.min(W - w - 10, (port ? W / 2 : kam.x) - w / 2));
     // окошко сверху, под подписью; если накрывает камень - поднять, сколько можно
-    const y = Math.max(H * (kam.verh ?? 0.118), Math.min(H * (port ? 0.165 : 0.155), kam.y - kam.h * 1.16 - okno.offsetHeight - 10));
+    const y = Math.max(podp, H * (kam.verh ?? 0.118), Math.min(H * (port ? 0.165 : 0.155), kam.y - kam.h * 1.16 - okno.offsetHeight - 10));
     okno.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`;
     klav.style.transform = `translate(${Math.round(kam.x)}px,${Math.round(kam.y - kam.h - 30)}px) translateX(-50%)`;
   };
@@ -179,9 +179,10 @@ export function sozdatKamen() {
   addEventListener('pointerup', otpuskanie, true); addEventListener('pointercancel', otpuskanie, true);
   return {
     // k - чей камень, x, y - середина его основания (px экрана), w, h - размер, ryadom - огонёк у камня, stoit - не бежит
-    shag(dt, k) {
+    // niz - где кончается подпись над окошком, px; пока окошко открыто, вверх за ушедшей подписью оно не прыгает
+    shag(dt, k, niz = 0) {
       if (!k || k.k !== kam?.k) { stoit = 0; sam = false; vdali = 0; if (otkryto) zakryt(); }
-      kam = k || null;
+      kam = k || null; podp = Math.max(otkryto ? podp : 0, niz);
       if (kam) {
         if (kam.ryadom) {
           vdali = 0; stoit = kam.stoit ? stoit + dt : 0;

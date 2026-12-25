@@ -2,6 +2,8 @@ import { RIS_BASH, sKartami, KARTY_BASH } from './bashnya.js';
 import { ISKRA } from './iskra.js';
 import { sozdatMuzyku } from './muzyka.js';
 import { NADPIS, sozdatKamen } from './kamen.js';
+import { sozdatPauzu } from './pauza.js';
+import { poryadok, nomer, prochest, zapisat, steret } from './mesto.js';
 // Игра «к вулкану» - первый этап. Огонёк бежит к вулкану, глаз сайта с башни ищет его пятном света
 // и бьёт ударной волной; камни заслоняют от волны, трава прячет от взгляда (но горит, если бежать по ней в рост). Грузится из index.html по адресу ?igra.
 // Мир рисуется в сетку знаков сайта через хук ev.draw: свой шейдер пишет в те же два слоя сцены, что и глаз,
@@ -160,6 +162,11 @@ export const VETER = ['Спуск по ветру', 'Встречный вете
 export const LESTNICA = ['Лестница', 'Середина', 'Верх'];   // глава VI: места lestnica.js (для панели)
 export const BOJ = ['Орган', 'Клавиши', 'Взгляд', 'Цепи', 'Пепел и ветер', 'Дезинтеграция', 'Пролом'];   // глава VII: места boj.js (для панели)
 export const VERSHINA = ['Подъём', 'Вид на путь', 'Злодей', 'Выбор', 'Желание', 'Полёт', 'Титры', 'Богатство', 'Власть', 'Уважение'];   // вершина: места vershina.js (для панели)
+// главы по порядку для «Продолжить» (mesto.js). На вершине место не дальше выбора: после него игра почти кончена
+const GLAVY = poryadok([['igra', UCH.length, 'Равнина'], ['pautina', PAUT.length, ['Паутина', 'Паук', 'Побег']], ['vulkan', VULK.length, 'Вулкан'], ['veter', VETER.length, 'Спуск по ветру'],
+  ['ugli', NEDOSHLI.length, 'Те, кто не дошёл'], ['lestnica', LESTNICA.length, 'Лестница'], ['boj', BOJ.length, 'Зал с органом'], ['vershina', 4, 'Вершина']]);
+// где остановились в прошлый раз: { uch, naz, ogney } для start() или null
+export const sohranyonnoe = () => prochest(GLAVY);
 const MAXK = 12, MAXI = 14;
 // вид на время игры (решение пользователя 16.12): «Кровь», все знаки Брайлем, почти самый мелкий знак (4 - самый),
 // остальное - как по умолчанию у сайта. Настройки посетителя не затираются и возвращаются при выходе.
@@ -862,6 +869,7 @@ const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
 const gauss = () => { let s = 0; for (let i = 0; i < 4; i++) s += Math.random(); return (s - 2) / 0.577; };
 
 // iz.sobytie - игра идёт сразу после пролога события: без приглашения, глаз уже на башне, мир проявляется из темноты
+// iz.uch - с какого места начать (счёт панели разработчика), iz.ogney - сколько огней уже зажжено
 export async function start(G, iz = {}) {
   window.__igra?.vyhod?.();      // запустили второй раз - прежняя игра закрывается вместе с музыкой и клавишами
   const { ev, world, sound } = G;
@@ -882,13 +890,18 @@ export async function start(G, iz = {}) {
     glaz: { rezhim: 'pokoj', t: 0, sx: 0.8, cel: 0.8, sled: 0, verX: 0.1, verT: 0, zamahD: 0.5, R: 0, Rmax: 1, sila: 0, prev: 0, dp: 0, vidit: false },
     vvod: { prav: false, lev: false, prisev: false, kas: new Map() },
     fin: { T: 0, temno: 0 },
-    eye0: null, oshibka: '',
+    eye0: null, oshibka: '', ogney: iz.ogney,
   };
   window.__igra = { st, NASTR, KAMNI, TRV, UCH, RITM_X, gH, skryta, opt, OKNO: 0.80 };
 
   // музыка и громкость. Создаётся раньше обработчиков ввода: касание ползунков не должно доставаться огоньку
   const muz = sozdatMuzyku(G, st, { ritmX: RITM_X, konecX: caveX, opt, bezVhoda: () => opt.uch > 0 || opt.put > 0, scena: () => etap?.gotov ? etap.scena : null, kartin: () => lestnica.m?.KARTINY.length });
   window.__igra.muz = muz;
+  // пауза: раньше камней, управления и глав - пока игра стоит, им не достаётся ни одного нажатия
+  const pauza = window.__igra.pauza = sozdatPauzu(G, {
+    sama: !q.has('dev'), kamen: () => kam, vyhod: () => vyhod(),
+    mozhno: () => document.body.classList.contains('igra') && !ev.ask && !ev.answer && $('#zagruzka').hidden && (etap ? etap.gotov : st.mirGotov),
+  });
   // камни с посланием: тоже раньше обработчиков ввода - касание камня не должно становиться бегом
   const kam = window.__igra.kam = sozdatKamen();
 
@@ -1019,8 +1032,9 @@ export async function start(G, iz = {}) {
   document.head.appendChild(css);
 
   // --- отрисовка (хук ev.draw ядра)
-  let prog_ = null;
+  let prog_ = null, kletka = 8;      // kletka - высота клетки сетки, css px
   const draw = (gl, I) => {
+    kletka = I.ch * I.VH / I.H;
     if (etap) {
       // Не оставляем на экране нижний слой сайта, пока сцена ещё не рисует.
       if (!etap.gotov) {
@@ -1370,6 +1384,7 @@ export async function start(G, iz = {}) {
   };
   const konecEtapa = () => {
     if (etap.modul.sled) return kEtapu(etap.modul.sled.ot, true);
+    if (pisat) steret(); zapisano = Infinity;      // титры прошли - продолжать нечего
     const text = 'Конец. Сыграть ещё раз?';
     podpis(text, 0, R.port ? 0.86 : 0.88); btns('Ещё раз', 'Выйти');
     otvet(text).then((y) => y ? zanovo() : vyhod());
@@ -1490,7 +1505,7 @@ export async function start(G, iz = {}) {
   };
 
   const zanovo = () => {
-    snyatEtap();
+    snyatEtap(); zapisano = 0;
     G.sayStop(); ev.cap = false;
     Object.assign(st.fin, { T: 0, temno: 0 });
     st.ogon.chek = 0.1; st.ogon.zhiv = false; st.camX = 0.1 - R.anchor * R.vw; st.glaz.ritmNachat = false; st.iskry = [];
@@ -1498,6 +1513,7 @@ export async function start(G, iz = {}) {
   };
   const vyhod = () => {
     if (!zhiva) return; zhiva = false;
+    pauza.stop();
     for (const [n, f] of DS) removeEventListener(n, f, true); holst?.removeEventListener('webglcontextrestored', vernuli); css.remove();
     st.faza = 'vyhod'; snyatEtap(); skrytZastavku();
     muz.stop(); kam.stop();
@@ -1543,12 +1559,27 @@ export async function start(G, iz = {}) {
   };
   window.__igra.zaKamnem = zaKamnem;
 
+  // --- место для «Продолжить»: пишем, когда огонёк продвинулся; назад запись не откатывается. Не пишем по ссылкам разработчика
+  const pisat = !['dev', 'scena', 'put'].some((k) => q.has(k));
+  let zapisano = opt.uch || 0;
+  const zapomnit = () => {
+    const uch = st.faza === 'igra' ? uchastok() : etap?.gotov ? nomer(GLAVY, etap.modul.im, etap.scena.st.uroven) : 0;
+    if (uch > zapisano) { zapisano = uch; zapisat(GLAVY, uch, st.ogney); }
+  };
+
   // --- главный шаг (хук ev.tick ядра, до обновления глаза)
   ev.tick = (dt, t) => {
     try {
-      R = raskl();
+      const R0 = R; R = raskl();
+      if (pauza.shag(t)) {
+        world.glitch = etap ? 0 : Math.min(world.glitch, NASTR.sboj);
+        if ((R.VW !== R0.VW || R.VH !== R0.VH) && ['igra', 'peshera'].includes(st.faza)) glazNaBashne();      // повернули телефон на паузе
+        return;
+      }
       world.lastActive = t; world.nextSpike = t + 9; world.clicks = [];
       if (podpisDo > 0 && G.now() > podpisDo) { podpisDo = -1; if (!ev.ask) { G.sayStop(); } }
+      // телефон: подпись не заходит под кнопки сверху. Сколько в ней строк, известно, когда сайт её уже разложил
+      if (R.port && ev.cap && ev.capY < 0.3 && G.cap.key.startsWith(G.say.text)) ev.capY = Math.max(ev.capY, (56 + kletka + G.cap.h * kletka / 2) / R.VH);
       if (opt.peshera && st.mirGotov) { opt.peshera = false; window.__igra.kUchastku(UCH.length); }
       else if (st.faza === 'vhod') vhodShag(dt, t);
       else if (st.faza === 'igra') { glazNaBashne(); if (st.mirGotov) igraShag(dt, t); }
@@ -1560,15 +1591,19 @@ export async function start(G, iz = {}) {
       }
       if (st.faza !== 'priglashenie') world.glitch = Math.min(world.glitch, NASTR.sboj);
       st.prog = prog();
-      kam.shag(dt, kamen());
+      if (pisat) zapomnit();
+      kam.shag(dt, kamen(), R.port && ev.cap && ev.capY < 0.3 && G.say.text ? R.VH - G.cap.y0 * kletka + 8 : 0);
       muz.shag(dt, t);
     } catch (e) { st.oshibka = String(e && e.stack || e); console.error('игра:', e); }
   };
   ev.draw = draw;
 
   // --- начало: камера у старта (с ?put=0.8 - сразу на этой доле пути)
-  const x0 = opt.uch > 0 && opt.uch < UCH.length ? UCH[opt.uch].x0 : opt.put > 0 ? caveX * opt.put : 0.1;
-  st.ogon.x = x0; st.ogon.chek = x0; st.camX = x0 - R.anchor * R.vw;
+  const naStart = () => {
+    const x0 = opt.uch > 0 && opt.uch < UCH.length ? UCH[opt.uch].x0 : opt.put > 0 ? caveX * opt.put : 0.1;
+    st.ogon.x = x0; st.ogon.chek = x0; st.camX = x0 - R.anchor * R.vw;
+  };
+  naStart();
   if (opt.uch === UCH.length) { const zh = setInterval(() => { if (st.faza === 'igra') { clearInterval(zh); window.__igra.kUchastku(opt.uch); } }, 50); }
 
   // Прямые ссылки на стыки глав без панели разработчика. Обычный вход не меняется.
@@ -1594,11 +1629,13 @@ export async function start(G, iz = {}) {
   if (!opt.srazu) {
     G.startGotov();
     await new Promise((r) => setTimeout(r, 1800)); if (!zhiva) return;
-    const text = 'Сыграем? Беги к вулкану. Я буду смотреть.';
-    podpis(text, 0, 0.84); btns('Да', 'Нет');
+    const bylo = pisat ? sohranyonnoe() : null;      // «Да» - туда, где остановились, «Сначала» - обычное начало
+    const text = bylo ? bylo.naz + '. Продолжить?' : 'Сыграем? Беги к вулкану. Я буду смотреть.';
+    podpis(text, 0, 0.84); btns('Да', bylo ? 'Сначала' : 'Нет');
     const da = await otvet(text);
     G.sayStop();
-    if (!da) { podpis('Как хочешь.', 2.5, 0.84); setTimeout(vyhod, 2600); return; }
+    if (bylo) { if (da) { zapisano = opt.uch = bylo.uch; st.ogney = bylo.ogney; naStart(); } }
+    else if (!da) { podpis('Как хочешь.', 2.5, 0.84); setTimeout(vyhod, 2600); return; }
   }
   if (G.vremenno) G.vremenno(VID);
   document.body.classList.add('igra');
