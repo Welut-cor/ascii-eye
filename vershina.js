@@ -158,7 +158,91 @@ function shtrih(p, [x0, y0, x1, y1], ang, shag, dl, ya, cvet, w = 2.2) {
 const SVET5 = (n) => [n + '1', n + '2', n, n + '3', n + '4'];      // площадка, когда огонёк слева, левее середины, в середине, правее, справа
 const IMENA = { pk: ['put-a', ...SVET5('pl-a'), 'put-b', 'pl-chasha'], tel: ['put-at', ...SVET5('pl-at'), 'put-bt', 'pl-chasha'] };
 const KARTY = {}, MESTA = {}; let sbojKart = ''; const zaprosy = {};
-const zagruzit = (e) => (zaprosy[e] ||= Promise.all([(async () => { if (KARTY.bashnya) return; const i = new Image(); i.src = new URL('./media/bashnya.png', import.meta.url); await i.decode(); KARTY.bashnya = i; })(), ...IMENA[e].flatMap((n) => [n, n + '-ton'].map(async (q) => { if (KARTY[q]) return; const i = new Image(); i.src = new URL(`./media/vershina-${q}.png`, import.meta.url); await i.decode(); KARTY[q] = i; }).concat(n.startsWith('pl-') ? [] : [(async () => { MESTA[n] = await (await fetch(new URL(`./media/vershina-${n}.json`, import.meta.url))).json(); })()]))]).then(() => { zaprosy[e].est = true; }, (err) => { sbojKart = 'карты вершины: ' + err; }));
+const zagruzit = (e) => (zaprosy[e] ||= Promise.all([(async () => { if (KARTY.bashnya) return; const i = new Image(); i.src = new URL('./media/bashnya.png', import.meta.url); await i.decode(); KARTY.bashnya = i; })(), ...IMENA[e].flatMap((n) => [n, n + '-ton'].map(async (q) => { if (KARTY[q]) return; const i = new Image(); i.src = new URL(`./media/vershina-${q}.png`, import.meta.url); await i.decode(); KARTY[q] = i; }).concat(n.startsWith('pl-') ? [] : [(async () => { MESTA[n] = await (await fetch(new URL(`./media/vershina-${n}.json`, import.meta.url))).json(); })()]))]).then(() => { zaprosy[e].est = true; if (e === 'pk' && shirok(innerWidth, innerHeight)) doschitat((innerWidth / masht(innerWidth, innerHeight) - 1600) / 2); }, (err) => { sbojKart = 'карты вершины: ' + err; }));
+
+// =====================================================================
+//  ШИРОКИЙ ЭКРАН: та же земля дальше вбок
+// =====================================================================
+// Карты дали и площадки посчитаны на кадр 1600 на 900 скриптом _igra/maket6/put_karta.py: это рельеф, а не рисунок. Экрану шире 1,85 к 1 карты по бокам не хватает, и то,
+// что лежит за её краем, досчитывается здесь теми же формулами: склон вулкана, гора с пещерой, разрывы, зубцы площадки. Меняешь скрипт - меняй и здесь.
+// Считают два отдельных потока, по стороне на каждый; бой, во время которого готовится вершина, этого не замечает. Функция уходит туда текстом, поэтому снаружи ничего не берёт.
+function zemlya() {
+  const { sin, cos, PI, min, max, abs, hypot, floor, ceil, atan2, exp, log, sqrt, pow } = Math, cl = (x, a = 0, b = 1) => (x < a ? a : x > b ? b : x), ss = (a, b, x) => { x = cl((x - a) / (b - a)); return x * x * (3 - 2 * x); };
+  const TAB = new Float32Array(65536); { const L = (1n << 64n) - 1n, M = (1n << 128n) - 1n; let s = 0x6b00d0fb170ad4f8a9bbfcf88690096en; const i_ = 0x5f8ac07ffe071c3b00016928186734bn; for (let i = 0; i < 65536; i++) { s = (s * 0x2360ed051fc65da44385df649fccf645n + i_) & M; const v = (s >> 64n) ^ (s & L), r = s >> 122n; TAB[i] = Number((((v >> r) | (v << (64n - r))) & L) >> 11n) / 2 ** 53; } }
+  const shum = (x, y) => { const a = floor(x), b = floor(y); let u = x - a, v = y - b; u *= u * (3 - 2 * u); v *= v * (3 - 2 * v); const i = a & 255, j = (b & 255) << 8, i1 = (a + 1) & 255, j1 = ((b + 1) & 255) << 8; return (TAB[j + i] * (1 - u) + TAB[j + i1] * u) * (1 - v) + (TAB[j1 + i] * (1 - u) + TAB[j1 + i1] * u) * v; };
+  const fbm = (x, y, n, hreb) => { let s = 0, a = .5, m = 0, q = 1; for (let k = 0; k < n; k++) { const v = shum(x * q + 17.3 * k, y * q + 9.1 * k); s += a * (hreb ? (1 - abs(2 * v - 1)) ** 2 : v); m += a; a *= .5; q *= 2; } return s / m; };
+  // --- мир: только то, что бывает по бокам. Дороги, камней и входа в пещеру там нет
+  const [vx, vz, vR, vV] = [-455, 930, 430, 215], [px, pz, pR, pV] = [470, 1040, 235, 190], RAZ = [[336, 24], [382, 26], [430, 28], [482, 31], [538, 34]];
+  const razryv = (X, Z) => { let g = 0; for (let n = 0; n < 5; n++) { const [zc, w] = RAZ[n], c0 = zc + .10 * X * (n % 2 ? 1 : -.6); if (abs(Z - c0) > w / 2 + 18) continue; const c = c0 + 26 * (shum(X / 46 + 31 * n, n * 7.7) - .5) + 7 * (shum(X / 9 + 5 * n, 3.3) - .5), pol = w / 2 * (1 - .55 * ss(150, 330, abs(X + 40 * sin(n * 2.1)))); g = max(g, ss(pol + 1.2, pol - 1.2, abs(Z - c))); } return g; };
+  const rels = (X, Z) => {
+    let h = 7 * (fbm(X / 70, Z / 70, 3) - .5); if (Z > 1100) h += 60 * (fbm(X / 420 + 4, Z / 420, 3) - .45) * ss(1100, 2600, Z);
+    let r = hypot(X - vx, Z - vz); if (r < vR * 1.16) { const a = atan2(X - vx, vz - Z), q = cl(1 - r / (vR * (.9 + .25 * shum(a * 2.2 + 9, 0)))); if (q > 0) h = max(h, min(vV * q ** 1.75 * 1.12 + 104 * q * (1 - q) * (fbm(a * 5.5 + 40, r / 130, 3, true) - .5), vV * (.97 + .05 * sin(a * 7 + 1)))); else h = max(h, 0); }
+    r = hypot((X - px) * .92, Z - pz); if (r < pR) h = max(h, pV * (1 - (r / pR) ** 2.6) ** .55 * (.50 + .62 * fbm(X / 85 + 3, Z / 85, 4, true)));
+    if (Z > 3400) h = max(h, ss(3400, 5200, Z) * (330 * fbm(X / 900 + 2, Z / 1500, 5, true) - 60)); if (Z > 300 && Z < 580) h -= 62 * razryv(X, Z); return h;
+  };
+  // --- что видно в каждой точке: луч столбца идёт вдаль, видимость - бегущим минимумом
+  const F = 1100, snimok = (fun, za, zb, N, ot, kam, gor, x0, w, H, zk) => {      // сетка вдаль - та же, что у карт (N шагов от za до zb), но без той части, что ближе ot
+    const sh = log(zb / za) / (N - 1), k0 = max(0, floor(log(ot / za) / sh)), nz = N - k0, n = w * H, q = { w, H, gor }; for (const k of ['X', 'Z', 'z', 'Y', 'hx', 'hz', 'u']) q[k] = new Float32Array(n); q.nebo = new Uint8Array(n); const z = new Float64Array(nz), dz = new Float64Array(nz); for (let k = 0; k < nz; k++) z[k] = za * exp(sh * (k + k0)); for (let k = 0; k < nz; k++) dz[k] = z[min(nz - 1, k + 1)] - z[max(0, k - 1)];
+    const st = (i) => { const u = (x0 + i + .5 - 800) / F, h = new Float32Array(nz); for (let k = 0; k < nz; k++) h[k] = fun(u * z[k], z[k] + zk); return h; }; let a = st(-1), b = st(0), c;
+    for (let i = 0; i < w; i++, a = b, b = c) { c = st(i + 1); const u = (x0 + i + .5 - 800) / F; let j = H - 1; for (let k = 0; k < nz && j >= 0; k++) { const ys = gor + F * (kam - b[k]) / z[k]; while (j >= 0 && ys <= j + .5) { const p = j * w + i, hx = (c[k] - a[k]) / 2 * F / z[k]; q.X[p] = u * z[k]; q.z[p] = z[k]; q.Z[p] = z[k] + zk; q.Y[p] = b[k]; q.hx[p] = hx; q.hz[p] = (b[min(nz - 1, k + 1)] - b[max(0, k - 1)]) / dz[k] - u * hx; q.u[p] = u; j--; } } for (; j >= 0; j--) { const p = j * w + i; q.nebo[p] = 1; q.u[p] = u; } } return q;
+  };
+  const kraya = (q, por, dal) => { const { w, H, gor } = q, n = w * H, e = new Uint8Array(n), l = new Float32Array(n); for (let p = 0; p < n; p++) l[p] = dal(p) ? 12 : log(q.z[p]); for (let j = 3; j < H; j++) { const y = j + .5 - gor, t = y < 0 || por < .02 ? por : max(por, 3.2 / y); for (let i = 3; i < w - 3; i++) { const p = j * w + i, v = l[p]; if (l[p - w] - v > t || l[p - 2 * w] - v > 2 * t || l[p - 1] - v > t || l[p + 1] - v > t || l[p - 2] - v > 2 * t || l[p + 2] - v > 2 * t) e[p] = 1; } } return e; };
+  let zr = 1; const rnd = () => (zr = (zr * 16807) % 2147483647) / 2147483647;
+  const razmyt = (a, w, H, s) => { const r = max(1, Math.round((sqrt(4 * s * s + 1) - 1) / 2)); for (let raz = 0; raz < 3; raz++) for (const [n, m, dn, dm] of [[H, w, w, 1], [w, H, 1, w]]) { const t = new Float32Array(m); for (let i = 0; i < n; i++) { let v = 0; for (let k = -r; k <= r; k++) v += a[i * dn + cl(k, 0, m - 1) * dm]; for (let k = 0; k < m; k++) { t[k] = v / (2 * r + 1); v += a[i * dn + min(m - 1, k + r + 1) * dm] - a[i * dn + max(0, k - r) * dm]; } for (let k = 0; k < m; k++) a[i * dn + k * dm] = t[k]; } } return a; };
+  // тон превращается в штрихи вдоль поля направлений: доля светлого в каждом месте равна тону
+  const shtrihi = (ton, ax, ay, w, H, dl, sg) => {
+    const n = w * H, t = new Float32Array(n), s = new Float32Array(n), N = new Float32Array(n); zr = 3; for (let p = 0; p < n; p++) N[p] = rnd(); const G = [0, 1, 2, 3].map((k) => exp(-k * k / (2 * (sg * .7) ** 2))), sm = G[0] + 2 * (G[1] + G[2] + G[3]);
+    for (const [a, b, d] of [[N, t, 1], [t, N, w]]) for (let p = 0; p < n; p++) { let v = G[0] * a[p]; for (let k = 1; k < 4; k++) v += G[k] * (a[p >= k * d ? p - k * d : p] + a[p + k * d < n ? p + k * d : p]); b[p] = v / sm; }
+    for (let p = 0; p < n; p++) { const l = hypot(ax[p], ay[p]) + 1e-6; ax[p] /= l; ay[p] /= l; } const K = floor(dl / 1.6), pr = [];
+    for (let j = 0; j < H; j++) for (let i = 0; i < w; i++) { const p = j * w + i; if (ton[p] <= .004 && (i % 7 || j % 7)) continue; let v = N[p]; for (let zn = -1; zn < 2; zn += 2) { let x = i, y = j, X = ax[p] * zn, Y = ay[p] * zn; for (let k = 0; k < K; k++) { x += X * 1.6; y += Y * 1.6; const e = (cl(y, 0, H - 1) | 0) * w + (cl(x, 0, w - 1) | 0), b = ax[e], c = ay[e], g = b * X + c * Y < 0 ? -1 : 1; v += N[e]; X = b * g; Y = c * g; } } s[p] = v; if (!(i % 7 || j % 7)) pr.push(v); }
+    // место среди всех: по таблице в 4096 ступеней
+    let a = 1e9, b = -1e9; for (const v of pr) { a = min(a, v); b = max(b, v); } const C = new Float32Array(4097); for (const v of pr) C[floor((v - a) / (b - a) * 4095) + 1]++; for (let k = 1; k < 4097; k++) C[k] += C[k - 1]; for (let p = 0; p < n; p++) s[p] = ton[p] > .004 ? ss(-.13, .13, C[cl(floor((s[p] - a) / (b - a) * 4095) + 1, 0, 4096)] / pr.length - 1 + cl(ton[p])) * ss(.004, .05, ton[p]) : 0; return s;
+  };
+  const upak = (n, ...k) => { const d = new Uint8ClampedArray(4 * n); for (let p = 0; p < n; p++) { for (let i = 0; i < 3; i++) d[4 * p + i] = floor(255 * cl(k[i](p))); d[4 * p + 3] = 255; } return d; };
+  // к карте полоса пристаёт рваным краем: ровный перерезал бы штрихи сверху донизу
+  const zubcy = (x0, w, k) => { zr = 5; let b = 0; for (let j = 0; j < k[0].length / 4 / w; j++) { if (j % 3 === 0) b = 4 + floor(24 * rnd()); for (let i = 0; i < 32; i++) if (i >= b) for (const d of k) d[4 * (j * w + (x0 < 0 ? w - 32 + i : 31 - i)) + 3] = 0; } return k; };
+  // даль: v - { gor, kam, zk, krater, ogni }; ogni - [x, z] тех, кого он зажёг
+  const mir = (v, x0, w) => {
+    const { gor, kam, zk } = v, q = snimok(rels, 170 - zk, 7000, 2600, 160, kam, gor, x0, w, 900, zk), n = w * 900, A = () => new Float32Array(n), ton = A(), zhar = A(), ott = A(), sv = A(), reki = A(), ax = A(), ay = A(), e = kraya(q, .045, (p) => q.nebo[p]), [kx, ky, mh] = v.krater, kr = A(); zr = 1 + abs(x0);
+    const REKI = [[-.62, .62, 5], [-.08, .97, 7.5], [.40, .74, 6], [.95, .5, 5]], og = v.ogni.filter(([x, z]) => { const s = 800 + F * x / (z - zk); return s > x0 - 120 && s < x0 + w + 120; });
+    for (let p = 0; p < n; p++) {
+      const sx = x0 + p % w, sy = (p / w) | 0; sv[p] = 0; if (q.nebo[p]) { ott[p] = 1; zhar[p] = .85 * exp(-max(0, (ky - sy) / mh) / 48); ax[p] = 1; continue; }
+      const X = q.X[p], Z = q.Z[p], Y = q.Y[p], hx = q.hx[p], hz = q.hz[p], g2 = hx * hx + hz * hz, g = sqrt(g2), nn = 1 / sqrt(1 + g2), bok = cl((-hx * .62 + .50 - hz * .22) * nn, 0, 1.2), zern = fbm(X / 30, Z / 30, 3); let t = (.035 + .30 * bok * (.45 + .9 * zern) * ss(.10, .7, g) + .085 * ss(.42, .75, zern)) * (1 - .62 * ss(700, 4200, Z)), h = .06, o = .96;
+      const r = hypot(X - vx, Z - vz); if (r < vR * 1.05 && Y > 3) { const a = atan2(X - vx, vz - Z), sk = exp(-(vV - Y) / 52); t += .72 * sk * (.45 + .75 * bok); h = max(h, .85 * sk); let rk = 0; for (let k = 0; k < 4; k++) { const [a0, dl, sh] = REKI[k], d = abs(a - a0 - .34 * (shum(r / 46 + 13 * k, k) - .5) - .10 * (shum(r / 15 + 3 * k, 5 * k) - .5)) * max(r, 12); if (r <= 24 || r >= vR * dl) continue; const s = sh * (.7 + .5 * shum(r / 22, 2.2 * k)); rk = max(rk, ss(s, s * .45, d)); t += .42 * exp(-d / 20); h = max(h, .8 * exp(-d / 26)); } reki[p] = rk; sv[p] = .9 * rk + .55 * sk; }
+      if (Y < 30) { const z = exp(-max(r - vR * .55, 0) / 130); t += .16 * z * (.4 + zern); h = max(h, .3 * z); }
+      const raz = Z > 290 && Z < 600 ? razryv(X, Z) : 0, stena = ss(-.4, -1.6, Y) * ss(.02, .10, raz); if (stena > 0) t = .80 * exp(min(Y, 0) / 2.1) * (.35 + .9 * shum(X / 5, 1)); if (stena > .3) { o = .80; h = .14; }
+      if (stena < .5) for (const [a, b] of og) { const k = 1 / (1 + ((X - a) ** 2 + (Z - b) ** 2) / 15) ** 1.25; t += .62 * k; h = max(h, .95 * sqrt(k)); sv[p] += .12 * k; }
+      if (e[p]) kr[p] = max(raz < .5 && Z > 290 && Z < 600 ? 1 : 0, .80 - .40 * ss(900, 5000, Z)); ton[p] = cl(t, 0, .97); zhar[p] = max(h, reki[p] * .97); ott[p] = reki[p] > .4 ? .55 : o;
+      const z = q.z[p], dx = -hx, dz = -hz, a = (dx - q.u[p] * dz) / z, b = (g2 + (Y - kam) / z * dz) / z, l = hypot(a, b) + 1e-9, k = ss(.22, .44, g), zn = a < 0 ? -1 : 1; ax[p] = a / l * zn * k + 1 - k; ay[p] = b / l * zn * k;
+    }
+    // край разрыва толще: три точки по высоте
+    for (let p = w; p < n - w; p++) if (kr[p] === 1) { for (const s of [p - w, p + w]) if (kr[s] < 1) kr[s] = .999; }
+    const sh = shtrihi(ton, ax, ay, w, 900, 19, 1.8); for (let p = 0; p < n; p++) { const k = kr[p], g = k > .99 ? 1 : k; sh[p] = max(sh[p], g, reki[p]); ton[p] = max(ton[p], g === 1 ? .85 : .9 * g, reki[p]); }
+    for (let i = 0, N = floor(.00042 * w * (gor - 6)); i < N; i++) { const x = 1 + floor(rnd() * (w - 2)), y = 1 + floor(rnd() * (gor - 8)); for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) { const p = (y + b) * w + x + a; if (q.nebo[p]) { sh[p] = .55 + .45 * shum((x0 + x + a) / 7, (y + b) / 7); ton[p] = .5; ott[p] = .3; } } }
+    razmyt(sv, w, 900, 8.8); return zubcy(x0, w, [upak(n, (p) => sh[p], (p) => ott[p], (p) => zhar[p]), upak(n, (p) => ton[p], (p) => sv[p] + .55 * exp(-hypot(x0 + p % w - kx, ((p / w) | 0) - ky) / (62 * mh)), (p) => 1 - q.nebo[p])]);
+  };
+  // площадка башни: свет от огонька, X - где он стоит. Земля одна на все пять светов
+  const VERH = 560, verhZ = 1.9, verhR = 9.4, verhF = (X, Z) => { const r = hypot(X, Z - verhZ), a = atan2(X, Z - verhZ), s = abs(X) < 5.4, kr = verhR - .02 - (s ? .20 * shum(a * 9 + 3, 0) : 0); if (r > kr) return -90; let h = 0; if (r > verhR - .62 && r < kr) { const c = floor(a * 7.2 + .5); h = s ? .13 * (abs(X) > 2.7 && shum(X * 2.4 + 5, 0) > .62) : (abs(a * 7.2 - c) < .33 ? 1.15 * (.55 + .75 * shum(c * 1.7 + 8, 0)) * (.9 + .2 * shum(a * 60, 0)) : 0) + .30; } return h - (shum(X * 1.3, Z * 1.3) > .8 ? .06 : 0); };
+  const verh = (x0, w) => { const H = 900 - VERH, q = snimok(verhF, 1.2, verhZ + verhR + .5, 3000, 5, 4.7, 230 - VERH, x0, w, H, 0), n = w * H, est = new Uint8Array(n); for (let p = 0; p < n; p++) est[p] = !q.nebo[p] && q.Y[p] > -20 ? 1 : 0; const e = kraya(q, .016, (p) => !est[p]); return (ox) => {
+    const A = () => new Float32Array(n), ton = A(), sil = A(), kr = A(), ax = A(), ay = A(), oz = 9.1; for (let p = 0; p < n; p++) {
+      if (!est[p]) { ax[p] = 1; continue; } const X = q.X[p], Z = q.Z[p], hx = q.hx[p], hz = q.hz[p], r = hypot(X, Z - verhZ), a = atan2(X, Z - verhZ) / (2 * PI), ryad = floor(r / .92), vr = r / .92 - ryad, na = floor(ryad * 5 + 4) * 1.6, va0 = a * na + ryad * .37, va = va0 - floor(va0), d = min(min(vr, 1 - vr) * .92, min(va, 1 - va) * 2 * PI * max(r, .3) / na), shov = d < max(.028, 1.3 * q.z[p] / F), do_ = hypot(X - ox, Z - oz), sver = q.Y[p] > .1, sila = 1 / (1 + (do_ / 1.75) ** 2.1);
+      let t = sver ? .07 + 1.5 * cl(((ox - X) * -hx + (oz - Z) * -hz) / max(do_, .1) / sqrt(1 + hx * hx + hz * hz)) / (1 + (do_ / 3.4) ** 2) + .10 * sila : .05 + sila * (.34 + .24 * shum(ryad * 3.1 + floor(va0) * 1.7, ryad)); t *= .72 + .5 * fbm(X * 3, Z * 3, 3); if (shov && !sver) t *= .12; ton[p] = cl(t, 0, .95); sil[p] = sila; if (e[p]) kr[p] = .45 + .55 / (1 + (do_ / 5) ** 2); ax[p] = sver ? .15 : X - ox + 1e-3; ay[p] = sver ? 1 : (Z - oz) * -.42; }
+    const zh = Float32Array.from(sil, (s) => cl(.08 + .42 * s, 0, .9)), ot = Float32Array.from(sil, (s) => .97 - .05 * s), sh = shtrihi(ton, ax, ay, w, H, 15, 1.7); razmyt(sil, w, H, 6.4); return zubcy(x0, w, [upak(n, (p) => (est[p] ? max(sh[p], kr[p]) : 0), (p) => ot[p], (p) => zh[p]), upak(n, (p) => max(ton[p], kr[p] * .95), (p) => .34 * sil[p], (p) => est[p])]); }; };
+  let pl; return { karta: (n, v, x0, w) => (n.startsWith('put') ? mir(v, x0, w) : (pl ||= verh(x0, w))(v)) };
+}
+const SHIR = { ot: 1.85, predel: 896, nado: 0, xl: 0, w: 0, n: 0, K: null };      // с какого отношения сторон; сколько точек карты вбок самое большее; xl - сколько есть сейчас; K - сами полосы
+const shirok = (VW, VH) => VW > VH * SHIR.ot;
+// масштаб широкого кадра: высота видна вся, как на 1600 на 900, поэтому Глаз и дым не срезаны. От 1,85 до 2,05 плавно сходится с обычным
+const masht = (VW, VH) => VH / 900 * mix(SHIR.ot * .5625, 1, ss(SHIR.ot, 2.05, VW / VH));
+const potok = (spisok, gotova) => {
+  let uzhe = 0, W_; const sam = () => { const Z = zemlya(), dal = () => { if (uzhe >= spisok.length) return; const q = spisok[uzhe++]; gotova(q[0], ...Z.karta(...q)); setTimeout(dal, 30); }; dal(); };      // отдельный поток не дали - по карте за раз здесь же
+  try { const url = URL.createObjectURL(new Blob([`const Z = (${zemlya})(); onmessage = ({ data }) => { for (const q of data) { const r = Z.karta(...q); postMessage([q[0], ...r], r.map((d) => d.buffer)); } };`], { type: 'text/javascript' })); W_ = new Worker(url); W_.onmessage = ({ data }) => { uzhe++; gotova(...data); if (uzhe === spisok.length) { W_.terminate(); URL.revokeObjectURL(url); } }; W_.onerror = (e) => { e.preventDefault(); W_.terminate(); sam(); }; W_.postMessage(spisok); } catch { sam(); }
+};
+const doschitat = (bok) => {      // bok - сколько видно за краем карты; запас - на то, что даль ездит за огоньком
+  const xl = min(SHIR.predel, ceil((bok + 24) / 64) * 64); if (xl <= SHIR.nado) return; SHIR.nado = xl; const w = xl + 32, K = {}, vid = (n, gor, kam, zk) => [n, { gor, kam, zk, krater: MESTA[n].krater, ogni: MESTA[n].ogni.map(([x, , q]) => [(x - 800) / q, 1100 / q + zk]) }];
+  const spisok = [vid('put-a', 230, 100, 0), ...[0, -3.8, -1.9, 1.9, 3.8].map((x, i) => ['pl-a' + (i || ''), x]), vid('put-b', 400, 78, 95)]; let zhdu = 2 * spisok.length;
+  [-xl, 1600 - 32].forEach((x0, st) => potok(spisok.map((q) => [...q, x0, w]), (n, ...d) => { (K[n] ||= [])[st] = d.map((v) => { const q = document.createElement('canvas'); q.width = w; q.height = v.length / 4 / w; q.getContext('2d', { willReadFrequently: true }).putImageData(new ImageData(v, w), 0, 0); return q; }); if (!--zhdu && SHIR.nado === xl) Object.assign(SHIR, { xl, w, K, n: SHIR.n + 1 }); }));
+};
 
 const FS = `#version 300 es
 precision highp float; precision highp int;
@@ -212,7 +296,7 @@ const MER = {
 export function sozdat(G, iz) {
   const { zv } = iz, touch = matchMedia('(pointer:coarse)').matches;
   const st = { uroven: 0, faza: 'podem', konec: false, T: 0, ms: 0, oshibka: '' };
-  let D, L = null, M = MER.pk, e_ = 'pk', akt = true, k = 1, X0 = 0, Y0 = 0, sm = 0, t0 = 0, chast = [], tryas = 0, vsp = 0, hint = {}, zev = 0, tma = 0, iskT = 0;
+  let D, L = null, M = MER.pk, e_ = 'pk', akt = true, k = 1, X0 = 0, Y0 = 0, sm = 0, t0 = 0, chast = [], tryas = 0, vsp = 0, hint = {}, zev = 0, tma = 0, iskT = 0, bok = 0;      // bok - сколько видно за краем кадра 1600 с каждой стороны; не ноль только на широком экране
   const ogney = cl(iz.ogney ?? 12, 0, 12), EGO = new Set(RECH.map((r) => r[2]));
   const pod = (msg, sek) => iz.podpis(msg, sek, D.tel ? .955 : .945);
   const odin = (im, msg, sek) => { if (!hint[im]) { hint[im] = true; pod(msg, sek); } };
@@ -232,12 +316,13 @@ export function sozdat(G, iz) {
     const p = pal.at(-1); if (!p) return null; if (D.faza === 'kon') { const m = M.k1; return { ekr: [2 * (p.x / k + X0) / M.W - 1, cl((p.y / k + Y0 - sm - m.y0) / (m.y1 - m.y0))] }; } const q = PLO[e_], [X, Z] = vMir(q, p.x / k + X0, max(q.gor + 60, p.y / k + Y0)); return { cel: [X, min(q.zc + q.R, Z)] };
   };
   const mera = () => {
-    const { VW, VH } = G.view(), tel = VW < VH * .8; e_ = tel ? 'tel' : 'pk'; M = MER[e_]; if (!zaprosy[e_]) zagruzit(e_);
-    // кадр заполняет экран целиком: лишнее по краям уходит за него, но не больше, чем можно отрезать без вреда дарам
-    k = tel ? VW / 780 : min(max(VW / 1600, VH / 900), min(VW / 1600, VH / 900) * 1.13); const vh = VH / k; X0 = (M.W - VW / k) / 2;
+    const { VW, VH } = G.view(), tel = VW < VH * .8, sh = !tel && shirok(VW, VH); e_ = tel ? 'tel' : 'pk'; M = MER[e_]; if (!zaprosy[e_]) zagruzit(e_);
+    // кадр заполняет экран целиком: лишнее по краям уходит за него, но не больше, чем можно отрезать без вреда дарам. Шире 1,85 к 1 не режется ничего: видно всю высоту, а бока досчитаны (SHIR)
+    k = tel ? VW / 780 : sh ? masht(VW, VH) : min(max(VW / 1600, VH / 900), min(VW / 1600, VH / 900) * 1.13); const vh = VH / k; X0 = (M.W - VW / k) / 2;
     Y0 = M.H - vh > 0 ? M.H - vh : (M.H - vh) / 2; sm = Y0 > 0 ? Y0 * (tel ? .62 : .5) : 0;          // низкий экран: площадка у нижнего края, даль и Глаз опускаются к ней
-    if (D) podEkran(D, tel); return tel;
+    bok = sh ? max(0, -X0) : 0; if (bok && zaprosy.pk.est) doschitat(bok); if (D) podEkran(D, tel); return tel;
   };
+  const gotovo = () => zaprosy[e_]?.est && (!bok || SHIR.K || L);      // первый кадр на широком экране ждёт бока; окно растянули посреди сцены - бока появятся, когда досчитаются
 
   const iskra = (x, y, vx, vy, T_, o = {}) => { if (chast.length < (D.faza === 'kon' ? 1100 : 420)) chast.push({ x, y, vx, vy, t: 0, T: T_, ya: 1, te: .9, he: .9, g: 0, ...o }); };
   const vspleskK = (x, y, n, v, o) => { for (let i = 0; i < n; i++) { const a = 6.283 * Math.random(), q = v * (.3 + .7 * Math.random()); iskra(x, y, q * cos(a), q * sin(a), .4 + .7 * Math.random(), o); } };
@@ -256,6 +341,7 @@ export function sozdat(G, iz) {
 
   // --- звуки: простые тоны, пока для вершины нет записей. Последняя нота мелодии Блика (ля) звучит здесь впервые за игру
   const MEL = [329.6, 493.9, 740, 987.8, 880], shkat = (hz, dl = 1.8, gr = .06) => { zv.ton(hz, hz, dl, gr, 'triangle'); zv.ton(hz * 2, hz * 2, dl * .6, gr * .4, 'sine'); };
+  let noty = [];      // [осталось секунд, что сделать]: по времени игры, поэтому на паузе ноты ждут, а не слипаются
   const zvuk = (s) => {
     if (iz.muz?.sob(s, D)) { /* сыграла запись */ }
     else if (s === 'podem') zv.shum(2.4, 200, 2200, .10, 'bandpass', .8);
@@ -264,7 +350,7 @@ export function sozdat(G, iz) {
     else if (s === 'rassyp') zv.shum(3.4, 2400, 160, .16);
     else if (s === 'drozh') { zv.ton(38, 30, 3.6, .3, 'sawtooth'); zv.shum(3.6, 60, 260, .3); }
     else if (s === 'polet') { zv.udar(); zv.shum(6, 180, 900, .12, 'bandpass', .6); }
-    else if (s === 'nota') MEL.forEach((hz, i) => setTimeout(() => { if (akt && D.faza === 'polet') shkat(hz, i === 4 ? 4.5 : 1.8, i === 4 ? .10 : .055); }, i * 520));
+    else if (s === 'nota') noty = MEL.map((hz, i) => [i * .52, () => { if (akt && D.faza === 'polet') shkat(hz, i === 4 ? 4.5 : 1.8, i === 4 ? .10 : .055); }]);
     else if (s.startsWith('ryadom')) zv.ton(520, 780, .25, .05, 'triangle');
     else if (s === 'sobir') { zv.shum(SBOR, 300, 5200, .10, 'bandpass', 1.2); zv.ton(220, 660, SBOR, .05, 'triangle'); }
     else if (s === 'korona') zv.ton(660, 640, 1.8, .07, 'triangle');
@@ -302,8 +388,9 @@ export function sozdat(G, iz) {
   const govorit = (dt) => { let z = .12; const S = G.say; if (S && EGO.has(S.text) && S.shown > 0 && S.shown < S.text.length) { const q = S.text[S.shown - 1].toLowerCase(); z = 'аоэя'.includes(q) ? .62 : 'уыеёию'.includes(q) ? .42 : /[а-я]/.test(q) ? .2 : .08; } zev += (z - zev) * (1 - exp(-dt * (z > zev ? 24 : 13))); };
 
   const shag = (dt, t) => {
-    if (!akt || dt <= 0 || st.konec) return; dt = min(.085, dt); t0 = t; mera(); if (!zaprosy[e_]?.est) return;
+    if (!akt || dt <= 0 || st.konec) return; dt = min(.085, dt); t0 = t; mera(); if (!gotovo()) return;
     shagV(D, dt, napr()); st.T = D.T; st.faza = D.faza; st.uroven = max(0, MESTO.indexOf(D.faza === 'dary' ? 'zlo' : D.faza === 'zhel' ? 'vybor' : D.faza)) + (D.faza === 'kon' ? D.vybor : 0);
+    if (noty.length) noty = noty.filter((q) => (q[0] -= dt) > 0 || q[1]());
     for (const s of [...D.sob]) { zvuk(s); if (st.konec) return; }
     vsp *= exp(-dt * 3); tryas *= exp(-dt * (D.faza === 'isp' && D.T > T.drozh ? .25 : 7)); govorit(dt);
     const [x, y, m] = gde();
@@ -329,7 +416,7 @@ export function sozdat(G, iz) {
   };
   const dopis = (l, ris) => { const s = [c, g, f, KX, TON]; [c, g, f, KX, TON] = [...l.q, 1, 0]; ris(); [c, g, f, KX, TON] = s; };
   const tochkami = (ris) => { for (const q of [c, g, f]) { q.save(); q.setTransform(1, 0, 0, 1, 0, 0); q.imageSmoothingEnabled = q === g; } ris(); for (const q of [c, g, f]) q.restore(); };
-  const poloz = (l, dx = 0, dy = 0, al = 1) => { if (al <= .004) return; const X = round(dx * kx), Y = round(dy * ky); tochkami(() => { for (const [q, i, m] of [[c, l.a, 1], [g, l.b, SG], [f, l.m, 1]]) { q.globalAlpha = al; q.drawImage(i, X / m, Y / m); } }); };
+  const poloz = (l, dx = 0, dy = 0, al = 1) => { if (al <= .004) return; const X = round(dx * kx) - (l.zt || 0), Y = round(dy * ky); tochkami(() => { for (const [q, i, m] of [[c, l.a, 1], [g, l.b, SG], [f, l.m, 1]]) { q.globalAlpha = al; q.drawImage(i, X / m, Y / m); } }); };
   // --- осыпь: монета, которая легла, печатается в слой один раз и больше не двигается; пока катится - рисуется отдельно
   // лист монет: строка - размер (0 - горсть издалека), в ней 8 видов по 5 яркостей; под каждой чёрная подложка, чтобы закрыть то, что ниже
   const LM = { w: 18, h: 14, V: 8, B: [.30, .48, .66, .84, 1.02], R: [0, 5.4, 6.8, 8.4, 10.5, 5.4, 6.8] }, DK = 1 / 30;
@@ -372,8 +459,11 @@ export function sozdat(G, iz) {
   const pixeli = (im, w, h, zerk) => { const q = holst(w, h); q.imageSmoothingQuality = 'high'; if (zerk) { q.translate(w, 0); q.scale(-1, 1); } q.drawImage(im, 0, 0, w, h); return q.getImageData(0, 0, w, h).data; };
   // рассеивание ошибки: точки складываются в штрихи карты. По частям (yield) - чтобы большая карта не останавливала кадр; karta - вся сразу
   const karta = (...a) => { const q = kartaPo(...a); for (;;) { const r = q.next(); if (r.done) return r.value; } };
+  // место карты в кадре: на широком экране она вместе с боками. Экран шире и их - край растворяется в темноте, а точки карты делают из тени зерно
+  const vsya = () => (bok && SHIR.K ? [-SHIR.xl, 0, M.W + 2 * SHIR.xl, M.H] : [0, 0, M.W, M.H]);
+  const sBokami = (n) => [n, n + '-ton'].map((im, i) => { const b = SHIR.xl, W = M.W + 2 * b, q = holst(W, M.H), l = SHIR.K[n]; q.fillStyle = '#000'; q.fillRect(0, 0, W, M.H); q.drawImage(KARTY[im], b, 0); l.forEach((s, st) => q.drawImage(s[i], st ? W - SHIR.w : 0, M.H - s[i].height)); if (bok > b) for (const x of [0, W]) { const gr = q.createLinearGradient(x, 0, x ? W - 260 : 260, 0); gr.addColorStop(0, '#000'); gr.addColorStop(1, 'rgba(0,0,0,0)'); q.fillStyle = gr; q.fillRect(x ? W - 260 : 0, 0, 260, M.H); } return q.canvas; });
   function* kartaPo(n, x, y, w0, h0, ya = 1, zerk = false) {
-    const w = round(w0 * kx), h = round(h0 * ky), A = pixeli(KARTY[n], w, h, zerk); yield; const Q = pixeli(KARTY[n + '-ton'], w, h, zerk); yield; const chast_ = ceil(h / 6), v = new Float32Array(w * h), I = new ImageData(w, h), Z = new ImageData(w, h), N = new ImageData(w, h), pl = n.startsWith('pl');
+    const [i1, i2] = w0 > M.W ? sBokami(n) : [KARTY[n], KARTY[n + '-ton']], w = round(w0 * kx), h = round(h0 * ky), A = pixeli(i1, w, h, zerk); yield; const Q = pixeli(i2, w, h, zerk); yield; const chast_ = ceil(h / 6), v = new Float32Array(w * h), I = new ImageData(w, h), Z = new ImageData(w, h), N = new ImageData(w, h), pl = n.startsWith('pl');
     for (let j = 0; j < h; j++) { if (j % chast_ === chast_ - 1) yield; for (let i = 0; i < w; i++) { const a = (at, bt) => A[4 * (cl(j + bt, 0, h - 1) * w + cl(i + at, 0, w - 1))], z = a(0, 0); v[j * w + i] = cl((z + .8 * (z - (a(-1, 0) + a(1, 0) + a(0, -1) + a(0, 1)) / 4)) / 255 * 1.12); } }
     for (let j = 0; j < h; j++) { if (j % chast_ === chast_ - 1) yield; for (let i = 0; i < w; i++) {
       const q = j * w + i, on = v[q] > .5 ? 1 : 0, e = (v[q] - on) * .92; if (i < w - 1) v[q + 1] += e * .42; if (j < h - 1) { if (i) v[q + w - 1] += e * .18; v[q + w] += e * .30; if (i < w - 1) v[q + w + 1] += e * .06; }
@@ -474,21 +564,22 @@ export function sozdat(G, iz) {
   }
   // --- ложные концы готовятся по одной вещи за вызов, пока злодей исполняет желание; true - готово
   const gotovitKonec = () => {
-    const i = D.vybor, W = M.W, H = M.H; if (L.kon?.i !== i) L.kon = { i, n: 0 }; const K = L.kon; if (i === 1 && !K.a) { K.a = sloj(false, () => {}); K.po = kartaPo(M.dal[2], 0, 0, W, H, .42); return false; } if (K.po) { dopis(K.a, () => { if (K.po.next().done) K.po = null; }); return false; } const n = K.n++; if (i === 1) { K.kor ||= koronaT(M.vys * M.k1.dl * .80); return n > 0; }
+    const i = D.vybor, W = M.W, H = M.H; if (L.kon?.i !== i) L.kon = { i, n: 0 }; const K = L.kon; if (i === 1 && !K.a) { K.a = sloj(false, () => {}); K.po = kartaPo(M.dal[2], ...vsya(), .42); return false; } if (K.po) { dopis(K.a, () => { if (K.po.next().done) K.po = null; }); return false; } const n = K.n++; if (i === 1) { K.kor ||= koronaT(M.vys * M.k1.dl * .80); return n > 0; }
     zr = 11 + 37 * n;
     if (i === 0) {
-      if (!n) { K.a = sloj(false, () => {}); K.po = kartaPo(M.dal[2], 0, 0, W, H, .38); return false; }
+      if (!n) { K.a = sloj(false, () => {}); K.po = kartaPo(M.dal[2], ...vsya(), .38); return false; }
+      const bg = min(140, ceil(bok / 20) * 20), shire = 1 + 2 * bok / W;
       if (n === 1) {      // гора и обломки башни - отдельный слой, он поднимается снизу
         K.gora = sloj(true, () => {
-          const p = [[-20, H + 20]]; for (let x = -20; x <= W + 20; x += 20) p.push([x, gora(x) + 8]); p.push([W + 20, H + 20]); const q = P(p); c.fillStyle = f.fillStyle = g.fillStyle = '#000'; c.fill(q); f.fill(q); g.fill(q);
+          const p = [[-20 - bg, H + 20]]; for (let x = -20 - bg; x <= W + 20 + bg; x += 20) p.push([x, gora(x) + 8]); p.push([W + 20 + bg, H + 20]); const q = P(p); c.fillStyle = f.fillStyle = g.fillStyle = '#000'; c.fill(q); f.fill(q); g.fill(q);
           for (const [u, h, w, nak] of [[.831, 210, 78, .13], [.932, 130, 54, .3], [.06, 120, 50, -.34]]) { const x = u * W, y = gora(x) + 40, q = P([[x - w / 2, y], [x - w * .42 + nak * h, y - h], [x - w * .1 + nak * h, y - h - 18], [x + w * .1 + nak * h, y - h + 10], [x + w * .44 + nak * h, y - h - 8], [x + w / 2, y]]); c.fill(q); f.fill(q); g.fill(q); shtrih(q, [x - w - 60, y - h - 20, x + w + 60, y], PI / 2 - nak, 7, 22, (X) => .10 + .5 * ss(60, -30, abs(X - W / 2) - abs(x - W / 2)), (X, Y, b) => cv(b, .9, .25), 2.2); kont(q, cv(.62, .8, .25), 2.4); }
-        }); K.m = []; const vs = D.tel ? 15000 : 9000; for (let j = 0; j < vs; j++) { const x = r2(-20, W + 20), y0 = gora(x), y = y0 + 4 + rnd() ** 1.35 * (H + 5 - y0); K.m.push([x, y]); } K.m.sort((a, b) => a[1] - b[1]); return false;
+        }); K.m = []; const vs = D.tel ? 15000 : 9000; for (let j = 0; j < vs * (1 + 2 * bg / W); j++) { const x = r2(-20 - bg, W + 20 + bg), y0 = gora(x), y = y0 + 4 + rnd() ** 1.35 * (H + 5 - y0); K.m.push([x, y]); } K.m.sort((a, b) => a[1] - b[1]); return false;
       }
       const chast_ = K.m.length / 6; if (n < 8) { dopis(K.gora, () => { for (const [x, y] of K.m.slice((n - 2) * chast_, (n - 1) * chast_)) { const d = hypot(x - W / 2, (y - M.k0.Y + 12) * 1.6), sv = cl(.50 + exp(-d / 420)), r = 4.6 + 8 * ss(M.k0.Y, H, y); c.fillStyle = cv(sv * r2(.55, 1.1), .18 + .5 * (1 - sv), 1); c.strokeStyle = cv(.03, 1, .6); c.lineWidth = 1.7; c.beginPath(); c.ellipse(x, y, r, r * r2(.35, .6), r2(-.45, .45), 0, 7); c.fill(); c.stroke(); } }); return false; }
       // завеса - лавина монет перед самой камерой; мелкая россыпь - для горы издалека; верхушка - крупная золотая башня за спиной
       if (n === 8) {
         K.sht = sloj(true, () => {}, X0, Y0, nx, round(ny * 1.8)); const vh = ny / ky, Hc = 1.8 * vh; K.sm = []; dopis(K.sht, () => { c.fillStyle = f.fillStyle = g.fillStyle = '#000'; for (const q of [c, f, g]) q.fillRect(X0 - 5, Y0 + .16 * Hc, nx / kx + 10, .68 * Hc); });
-        for (let j = 0; j < (D.tel ? 5200 : 6400); j++) { const v = rnd(); if (rnd() > ss(0, .2, v) * ss(0, .2, 1 - v) + .05) continue; K.sm.push([X0 + rnd() * nx / kx, Y0 + v * Hc]); } return false;
+        for (let j = 0; j < (D.tel ? 5200 : 6400) * shire; j++) { const v = rnd(); if (rnd() > ss(0, .2, v) * ss(0, .2, 1 - v) + .05) continue; K.sm.push([X0 + rnd() * nx / kx, Y0 + v * Hc]); } return false;
       }
       if (n < 13) { const q = K.sm.length / 4; dopis(K.sht, () => { for (const [x, y] of K.sm.slice((n - 9) * q, (n - 8) * q)) { const r = r2(7, 15), k_ = r2(.25, .9), a = r2(-1, 1), sv = r2(.45, 1.05); for (const q_ of [c, f]) { q_.fillStyle = '#000'; q_.beginPath(); q_.ellipse(x, y, r + 3, r * k_ + 3, a, 0, 7); q_.fill(); } c.fillStyle = cv(sv, .42 - .34 * sv, 1); c.beginPath(); c.ellipse(x, y, r, r * k_, a, 0, 7); c.fill(); if (r > 10) { c.strokeStyle = cv(sv * .45, .8, .9); c.lineWidth = 2; c.beginPath(); c.ellipse(x, y, r * .6, r * k_ * .6, a, 0, 7); c.stroke(); } } }); return false; }
       if (n === 13) {      // гора издалека: сыплется вдоль стен, пока башня оседает
@@ -510,8 +601,8 @@ export function sozdat(G, iz) {
       K.bl ||= Array.from({ length: 46 }, () => { const x = W / 2 + r2(-1, 1) * W * .39; return [x, gora(x) + r2(6, D.tel ? 380 : 210), r2(0, 6.28)]; }); return true;
     }
     const m = M.k2, X = W / 2, dal = (d) => (d > 0 ? m.Y + d : m.Yh + 10 + (m.Y - m.Yh - 10) * exp(d / (m.Y - m.Yh - 10)));      // дальняя сторона круга сжимается к горизонту
-    if (!n) { K.a = sloj(false, () => {}); K.po = kartaPo(M.dal[2], 0, 0, W, H, .38); return false; }
-    if (n === 1) { K.zemlya = sloj(true, () => { const y0 = m.Yh - 60, y1 = m.Yh + 90; for (const [q, a] of [[c, .92], [f, .92], [g, .75]]) { const gr = q.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, `rgba(0,0,0,${a})`); q.fillStyle = gr; q.fillRect(-400, y0, W + 800, H + 60 - y0); } }); return false; }
+    if (!n) { K.a = sloj(false, () => {}); K.po = kartaPo(M.dal[2], ...vsya(), .38); return false; }
+    if (n === 1) { K.zemlya = sloj(true, () => { const y0 = m.Yh - 60, y1 = m.Yh + 90; for (const [q, a] of [[c, .92], [f, .92], [g, .75]]) { const gr = q.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, `rgba(0,0,0,${a})`); q.fillStyle = gr; q.fillRect(-400 - bok, y0, W + 800 + 2 * bok, H + 60 - y0); } }); return false; }
     // земля вокруг огонька ездит вместе с ним: пустой круг он носит с собой
     if (n === 2) {
     K.zem = sloj(true, () => {
@@ -538,26 +629,28 @@ export function sozdat(G, iz) {
     { const [a, , b] = K.gruda.q, A = a.getImageData(0, 0, nx, ny).data, B = b.getImageData(0, 0, nx, ny); for (let q = 0; q < A.length; q += 4) if (A[q] < 12) B.data[q] = B.data[q + 1] = B.data[q + 2] = 0; b.putImageData(B, 0, 0); } return true;
   };
   const zagotovit = (I) => {
-    const dx = I.cw * .5 / (k * I.W / I.VW), dy = I.ch * .25 / (k * I.H / I.VH), kl_ = [e_, I.cols, I.rows, dx.toFixed(5), dy.toFixed(5), X0.toFixed(2), Y0.toFixed(2)].join(), pol = D.faza === 'polet' || D.faza === 'titry' || (D.faza === 'isp' && D.T > 10);
+    const dx = I.cw * .5 / (k * I.W / I.VW), dy = I.ch * .25 / (k * I.H / I.VH), kl_ = [e_, I.cols, I.rows, dx.toFixed(5), dy.toFixed(5), X0.toFixed(2), Y0.toFixed(2), bok && SHIR.n].join(), pol = D.faza === 'polet' || D.faza === 'titry' || (D.faza === 'isp' && D.T > 10);
     if (L?.kl !== kl_) {
       nx = I.cols * 2; ny = I.rows * 4; kx = 1 / dx; ky = 1 / dy; for (const q of [osnA, osnB]) { q.canvas.width = nx; q.canvas.height = ny; } osnG.canvas.width = ceil(nx / SG); osnG.canvas.height = ceil(ny / SG); for (const n of Object.keys(rty)) delete rty[n];
       zr = 7; const [a, p] = M.dal, W = M.W, H = M.H; L = { kl: kl_ }; let lava;
       // запас сверху и снизу: слои ездят относительно друг друга
-      L.dal = sloj(false, () => { lava = karta(a, 0, 0, W, H, 1); pautinaV(a, 1); }); L.tusk = sloj(false, () => { karta(a, 0, 0, W, H, .55); pautinaV(a, .55); });
-      L.lava = []; { const { I: q, w, h, X, Y } = lava; for (let j = 0; j < h * .5; j++) for (let i = 0; i < w; i++) { const n = 4 * (j * w + i); if (q.data[n] > 90 && q.data[n + 2] > 150) L.lava.push(X + i, Y + j); } }
-      L.pl = [null, null, sloj(true, () => karta(p, 0, 0, W, H, 1)), null, null]; L.kor = koronaT(D.tel ? 128 : 150); L.dary = [0, 1, 2].map((i) => sloj(true, () => dar(i))); L.zl = [1, 0].map((q) => zlodejT(M.zl[2], q)); for (let q = 0; q <= POZ; q++) rot(M.zl[2], q);
+      const zt = bok ? ceil(5 * kx) * SG : 0, dal = (ris) => Object.assign(sloj(false, ris, X0 - zt / kx, Y0, nx + 2 * zt), { zt });      // на широком экране запас и по бокам: даль ездит за огоньком
+      L.dal = dal(() => { lava = karta(a, ...vsya(), 1); pautinaV(a, 1); }); L.tusk = dal(() => { karta(a, ...vsya(), .55); pautinaV(a, .55); });
+      L.lava = []; { const { I: q, w, h, X, Y } = lava; for (let j = 0; j < h * .5; j++) for (let i = 0; i < w; i++) { const n = 4 * (j * w + i); if (q.data[n] > 90 && q.data[n + 2] > 150) L.lava.push(X + i - zt, Y + j); } }
+      L.pl = [null, null, sloj(true, () => karta(p, ...vsya(), 1)), null, null]; L.kor = koronaT(D.tel ? 128 : 150); L.dary = [0, 1, 2].map((i) => sloj(true, () => dar(i))); L.zl = [1, 0].map((q) => zlodejT(M.zl[2], q)); for (let q = 0; q <= POZ; q++) rot(M.zl[2], q);
       const vse = MESTA[a].ogni.map((q, i) => [q, h1(i * 3.3)]).filter(([q]) => q[0] > 40 && q[0] < W - 40 && q[1] < H * (D.tel ? .72 : .82)).sort((u, v) => u[1] - v[1]); L.ogni = vse.slice(0, ogney).map((q) => q[0]);
     }
     if (!L.b && (D.faza === 'kon' || (D.faza === 'zhel' && D.T > .4) || (D.faza === 'isp' && D.T > 3))) { L.bPo ||= bashPo(); do { if (L.bPo.next().done) L.bPo = null; } while (!L.b && (D.faza === 'kon' || D.T > T.vnesh - .3)); }
     const netKonca = () => !(L.kon?.i === D.vybor && L.kon.est), shagKon = () => { const est = gotovitKonec(); L.kon.est = est; }; if (D.faza === 'kon') while (netKonca()) shagKon(); else if (D.faza === 'zhel' && L.b && netKonca()) shagKon();
     // остальные четыре - по одной за кадр, пока огонёк поднимается
-    const net = D.T > .1 || D.faza !== 'podem' ? [1, 3, 0, 4].find((i) => !L.pl[i]) : undefined; if (net !== undefined) L.pl[net] = sloj(true, () => karta(SVET5(M.dal[1])[net], 0, 0, M.W, M.H, 1));
+    const net = D.T > .1 || D.faza !== 'podem' ? [1, 3, 0, 4].find((i) => !L.pl[i]) : undefined; if (net !== undefined) L.pl[net] = sloj(true, () => karta(SVET5(M.dal[1])[net], ...vsya(), 1));
     // полёт готовится по частям, пока злодей прощается: по одной вещи за кадр; понадобилось раньше - всё сразу
-    const srazu = D.faza === 'polet' || D.faza === 'titry';
+    const srazu = D.faza === 'polet' || D.faza === 'titry' || (bok && !L.pol && vneshT() >= 0);
     if (pol) for (let raz = 0; raz < (srazu ? 99 : 1) && !(L.pol && L.glyby.length === GLYBY.length && L.luch?.length === 3); raz++) {
       const n = M.dal[2], W = M.W, H = M.H, sx = W / 1600, sy = H / 900; zr = 7 + (L.glyby?.length || 0) * 13 + (L.luch?.length || 0);
+      if (!L.pol && bok) { const q = L.polP ||= { l: sloj(false, () => {}), po: kartaPo(n, ...vsya(), .8) }; dopis(q.l, () => { if (!q.po.next().done) return; pautinaV(n, .8); L.pol = q.l; L.glyby = []; L.luch = []; }); continue; }      // широкая карта - долгая, по частям
       if (!L.pol) { L.glyby = []; L.luch = []; L.pol = sloj(false, () => { karta(n, 0, 0, W, H, .8); pautinaV(n, .8); }); continue; }
-      if (L.glyby.length < GLYBY.length) { let [x, y, q] = GLYBY[L.glyby.length]; q *= D.tel ? .8 : 1; const X = x * sx, Y = y * sy, r = 3.2 * q; L.glyby.push({ x: X, y: Y, q, s: sloj(true, () => glyba(X, Y, q, W / 2, H * .46), 0, 0, round(r * kx), round(r * ky)) }); continue; }
+      if (L.glyby.length < GLYBY.length) { let [x, y, q] = GLYBY[L.glyby.length]; q *= D.tel ? .8 : 1; const X = bok ? W / 2 + (x - W / 2) * (1 + bok / W * 1.6) : x * sx, Y = y * sy, r = 3.2 * q; L.glyby.push({ x: X, y: Y, q, s: sloj(true, () => glyba(X, Y, q, W / 2, H * .46), 0, 0, round(r * kx), round(r * ky)) }); continue; }
       const [, ly] = M.oko.polet, dl = M.luch[0], sh = M.luch[1]; L.luch.push(sloj(true, () => { const E = [W / 2, ly + sm * .7 + 20], l = (n_, a0, col, w) => { for (let i = 0; i < n_; i++) { const a = r2(-1, 1) * a0 * (.35 + .65 * rnd()), l0 = mix(30, dl, rnd() ** .7), q = r2(24, 90) * (.4 + l0 / 400), X = sin(a), Y = cos(a); lin([[E[0] + X * l0, E[1] + Y * l0], [E[0] + X * (l0 + q), E[1] + Y * (l0 + q)]], col(), w); } }; l(300 * sh, .40, () => cv(r2(.45, .95), .30, .40), 2.2); l(120 * sh, .20, () => cv(r2(.7, 1), .08, .25), 2.4); for (let u = .06; u < 1; u += .08) svet(E[0], E[1] + dl * 1.1 * u, 50 + 190 * u, .13); }));
     }
   };
@@ -668,7 +761,7 @@ export function sozdat(G, iz) {
   const skol = (f_, B = L.b) => { const pr = []; for (const b of B.k) { const p = f_(b); if (p) pr.push([b, p]); } tochkami(() => { for (const [q, kart] of [[c, 0], [f, 1]]) { for (const [b, [dx, dy, a, z]] of pr) { const X = (b.x + dx - X0) * kx, Y = (b.y + sm + dy - Y0) * ky, im = kart ? B.m : z ? B.z : B.a; if (a) { const e = cos(a), s = sin(a); q.setTransform(e, s, -s, e, X, Y); q.drawImage(im, b.ax, b.ay, b.w, b.h, -b.w / 2, -b.h / 2, b.w, b.h); } else { q.setTransform(1, 0, 0, 1, round(X - b.w / 2), round(Y - b.h / 2)); q.drawImage(im, b.ax, b.ay, b.w, b.h, 0, 0, b.w, b.h); } } q.setTransform(1, 0, 0, 1, 0, 0); } }); };
   // лавина монет проносится перед камерой и прячет переход от дальнего вида к крупному
   const zanaves = (T_) => { const q = (T_ - 8) / 1.8, l = L.kon?.sht; if (q <= 0 || q >= 1 || !l) return; const vh = ny / ky; poloz(l, 0, mix(-1.8, 1, q ** 1.3) * vh); svet(M.W / 2, Y0 + vh / 2, M.W * .5, .45 * sin(PI * q), 1.4);
-    for (let j = 0; j < 300; j++) { const v = 1.5 + 1.5 * h1(j * 2.7), y = Y0 + vh * ((q - .10 - .62 * h1(j * 5.3)) * v * 1.9 + .0) - 40, r = (7 + 5.5 * (v - 1.5) * 2) * (D.tel ? 1.3 : 1); if (y < Y0 - 30 || y > Y0 + vh + 30) continue; const x = X0 + h1(j * 1.9) * nx / kx + 60 * (h1(j * 7.7) - .5) * q, k_ = max(.12, abs(cos(t0 * (7 + 8 * h1(j * 3.9)) + j))), a = 1.2 * (h1(j * 9.1) - .5) + t0 * (h1(j) - .5) * 3, sv = .62 + .45 * k_; for (const q_ of [c, f]) { q_.fillStyle = '#000'; q_.beginPath(); q_.ellipse(x, y, r + 3, r * k_ + 3, a, 0, 7); q_.fill(); } c.fillStyle = cv(sv, .42 - .34 * sv, 1); c.beginPath(); c.ellipse(x, y, r, r * k_, a, 0, 7); c.fill(); if (r > 11 && k_ > .4) { c.strokeStyle = cv(sv * .4, .8, .9); c.lineWidth = 2.4; c.beginPath(); c.ellipse(x, y, r * .6, r * k_ * .6, a, 0, 7); c.stroke(); } } };
+    for (let j = 0; j < 300 * (1 + 2 * bok / M.W); j++) { const v = 1.5 + 1.5 * h1(j * 2.7), y = Y0 + vh * ((q - .10 - .62 * h1(j * 5.3)) * v * 1.9 + .0) - 40, r = (7 + 5.5 * (v - 1.5) * 2) * (D.tel ? 1.3 : 1); if (y < Y0 - 30 || y > Y0 + vh + 30) continue; const x = X0 + h1(j * 1.9) * nx / kx + 60 * (h1(j * 7.7) - .5) * q, k_ = max(.12, abs(cos(t0 * (7 + 8 * h1(j * 3.9)) + j))), a = 1.2 * (h1(j * 9.1) - .5) + t0 * (h1(j) - .5) * 3, sv = .62 + .45 * k_; for (const q_ of [c, f]) { q_.fillStyle = '#000'; q_.beginPath(); q_.ellipse(x, y, r + 3, r * k_ + 3, a, 0, 7); q_.fill(); } c.fillStyle = cv(sv, .42 - .34 * sv, 1); c.beginPath(); c.ellipse(x, y, r, r * k_, a, 0, 7); c.fill(); if (r > 11 && k_ > .4) { c.strokeStyle = cv(sv * .4, .8, .9); c.lineWidth = 2.4; c.beginPath(); c.ellipse(x, y, r * .6, r * k_ * .6, a, 0, 7); c.stroke(); } } };
   const obval = (t) => { const x = cl((t - 2.1) / 2.2); return x ** 1.9 - .018 * x * sin(31.4 * x); };      // «Уважение»: как оседает рушащаяся башня, рывками по этажам
   const ugolB = (t) => .05 + .08 * ss(.5, 6, t) + .46 * ss(5.6, ZAVAL + .2, t) ** 2;      // как клонится золотая верхушка
   const KADR = {
@@ -691,7 +784,7 @@ export function sozdat(G, iz) {
       // башня осыпается вокруг камеры
       L.glyby.forEach(({ x, y, q, s }, i) => { const v = (u - .4 - 13 * h1(i * 3 + 1) * (q > 60 ? .8 : 1)) * (.5 + q / 70), Y_ = y - H * .75 + (D.tel ? 260 : 150) * v + 26 * v * v, X_ = x + (x < W / 2 ? -1 : 1) * 12 * v; if (v > 0 && Y_ < H + q * 2) poloz(s, X_ - q * 1.6 - X0, Y_ - q * 1.6 - Y0); });
       if (lu > .01) for (let j = 1; j < 9; j++) svet(W / 2, oy + M.luch[0] * 1.1 * j / 8, 50 + 24 * j, .10 * lu);
-      for (let i = 0; i < 700; i++) { const zn = i % 2 ? 1 : -1, v = (h1(i * 2.3) + t0 * (.10 + .16 * h1(i))) % 1, a = h1(i * 7.7) ** 1.6; c.fillStyle = cv(.2 + .4 * h1(i * 9.1), .95, .25); c.fillRect(W / 2 + zn * (W * .52 - W * .24 * a), H * (.35 + .75 * v), 1.4 / kx, 1.4 / ky); }
+      for (let i = 0; i < 700; i++) { const zn = i % 2 ? 1 : -1, v = (h1(i * 2.3) + t0 * (.10 + .16 * h1(i))) % 1, a = h1(i * 7.7) ** 1.6; c.fillStyle = cv(.2 + .4 * h1(i * 9.1), .95, .25); c.fillRect(W / 2 + zn * (W * .52 + bok - W * .24 * a), H * (.35 + .75 * v), 1.4 / kx, 1.4 / ky); }
     },
     // башня издалека. Осколок живёт по своей формуле от времени, поэтому сцену можно открыть с любой секунды
     vnesh(i, u) {
@@ -724,8 +817,8 @@ export function sozdat(G, iz) {
       if (i === 2) {      // башня рушится под ним, он остаётся на вершине обломков - и к ним со всей равнины сбегаются огни
         const h = M.bs.h, { w, Hk } = K.gr0, S = (h - Hk) * obval(u), tP = 4.3, R0 = min(h * .74, W * .43), RY = D.tel ? .32 : .21, gor = D.tel ? 900 : 440, KOL = [22, 30, 38, 46], zad = [], pered = [], yc = yn + 10, droj = ss(1.5, 2.1, u) * (1 - ss(tP - .1, tP + .3, u)) * 2.4;
         // со всех сторон равнины к обломкам текут реки огней
-        const reki = (za) => { for (let j = 0; j < 300; j++) { const r = j % 5; if ((r < 3) !== za) continue; const [ax, ay] = [[.16, 0], [.50, 0], [.88, 0], [-.04, .86], [1.04, .80]][r], t = (u - 4 - 3.2 * h1(j * 2.9)) / (1.4 + .6 * h1(j * 4.4)); if (t <= 0 || t >= 1) continue; const y0 = mix(gor + 24, H * .98, ay) + sm, x1 = cx + [-.8, 0, .8, -1, 1][r] * R0 * 1.15, y1 = yc + (za ? -1 : .7) * R0 * RY, y = mix(y0, y1, t ** (ay ? .9 : 1.5)), x = mix(ax * W, x1, ss(0, 1, t) * .5 + t * .5) + W * .055 * sin(t * 5.2 + r * 1.9) * (1 - t) + (h1(j * 7.1) - .5) * 26, v = (6 + 17 * cl((y - sm - gor) / (H - gor))) * m1; ogon(x, y - 5 * abs(sin(t * 24 + j)), v * drozhit(j), .35 * (cx > x ? -1 : 1), min(1, t * 6) * min(1, (1 - t) * 5)); } };
-        let j = 0; KOL.forEach((kol, r) => { for (let i_ = 0; i_ < kol; i_++, j++) { const t = u - 4.2 - 2.6 * h1(j * 2.3) - .15 * r; if (t < 0) continue; const a = 2 * PI * (i_ + .5 * (r % 2) + .3 * (h1(j * 6.1) - .5)) / kol, rx = R0 * (1 + .27 * r), x1 = cx + rx * cos(a), y1 = yc + rx * RY * sin(a), beg = ss(0, 1.6, t), zn = cos(a) < 0 ? -1 : 1, x0 = sin(a) < -.3 ? cx + W * .46 * cos(a) : cx + zn * W * .57, y0 = sin(a) < -.3 ? gor + 20 + sm : y1 + (h1(j * 4.9) - .5) * 130 + (H * .97 + sm - y1) * max(0, sin(a)) * .8, x = mix(x0, x1, beg), y = mix(y0, y1, beg) - 14 * abs(sin(t * 9 + j)) * beg * (1 - beg) * 4; if (x < -40 || x > W + 40) continue; (sin(a) < 0 ? zad : pered).push([x, y, 27 * m1 * (1 + .24 * sin(a) + .05 * r * sin(a)) * (.85 + .3 * h1(j * 8.3)), j, min(1, t * 4), (x < cx ? 1 : -1) * (.12 + .5 * (1 - beg))]); } }); pered.sort((a, b) => a[1] - b[1]);
+        const reki = (za) => { for (let j = 0; j < 300; j++) { const r = j % 5; if ((r < 3) !== za) continue; const [ax, ay] = [[.16, 0], [.50, 0], [.88, 0], [-.04 - bok / W, .86], [1.04 + bok / W, .80]][r], t = (u - 4 - 3.2 * h1(j * 2.9)) / (1.4 + .6 * h1(j * 4.4)); if (t <= 0 || t >= 1) continue; const y0 = mix(gor + 24, H * .98, ay) + sm, x1 = cx + [-.8, 0, .8, -1, 1][r] * R0 * 1.15, y1 = yc + (za ? -1 : .7) * R0 * RY, y = mix(y0, y1, t ** (ay ? .9 : 1.5)), x = mix(ax * W, x1, ss(0, 1, t) * .5 + t * .5) + W * .055 * sin(t * 5.2 + r * 1.9) * (1 - t) + (h1(j * 7.1) - .5) * 26, v = (6 + 17 * cl((y - sm - gor) / (H - gor))) * m1; ogon(x, y - 5 * abs(sin(t * 24 + j)), v * drozhit(j), .35 * (cx > x ? -1 : 1), min(1, t * 6) * min(1, (1 - t) * 5)); } };
+        let j = 0; KOL.forEach((kol, r) => { for (let i_ = 0; i_ < kol; i_++, j++) { const t = u - 4.2 - 2.6 * h1(j * 2.3) - .15 * r; if (t < 0) continue; const a = 2 * PI * (i_ + .5 * (r % 2) + .3 * (h1(j * 6.1) - .5)) / kol, rx = R0 * (1 + .27 * r), x1 = cx + rx * cos(a), y1 = yc + rx * RY * sin(a), beg = ss(0, 1.6, t), zn = cos(a) < 0 ? -1 : 1, x0 = sin(a) < -.3 ? cx + W * .46 * cos(a) : cx + zn * (W * .57 + bok), y0 = sin(a) < -.3 ? gor + 20 + sm : y1 + (h1(j * 4.9) - .5) * 130 + (H * .97 + sm - y1) * max(0, sin(a)) * .8, x = mix(x0, x1, beg), y = mix(y0, y1, beg) - 14 * abs(sin(t * 9 + j)) * beg * (1 - beg) * 4; if (x < -40 - bok || x > W + 40 + bok) continue; (sin(a) < 0 ? zad : pered).push([x, y, 27 * m1 * (1 + .24 * sin(a) + .05 * r * sin(a)) * (.85 + .3 * h1(j * 8.3)), j, min(1, t * 4), (x < cx ? 1 : -1) * (.12 + .5 * (1 - beg))]); } }); pered.sort((a, b) => a[1] - b[1]);
         const vstali = (q) => { for (const [x, y, v, n, b, nk] of q) { c.fillStyle = f.fillStyle = '#000'; for (const z of [c, f]) { z.beginPath(); z.ellipse(x, y - v * .42, v * .38, v * .56, 0, 0, 7); z.fill(); } ogon(x, y, v * drozhit(n), nk + .12 * sin(t0 * 4 + n), b); } };
         reki(true); vstali(zad);
         skol((b) => (u >= K.pd.get(b)[0] ? null : [tx + droj * sin(t0 * 57 + b.r1 * 9), ty + S, 0, 0]));      // ещё стоит
@@ -766,8 +859,8 @@ export function sozdat(G, iz) {
         K.tl ||= [0, 1, 2].map(() => sloj(true, () => {})); K.och ??= 0; K.cj ||= []; K.vj ||= [];
         // глаза: два тёмных зёрнышка в пламени, смотрят на него. На словах «Все смотрят» открываются разом
         const ochi = (X, Y, v, ot, kuda) => { if (ot < .15) return; const fw = v / 3, r = max(2.2, fw * .15), sx = cl(kuda / 260, -1, 1) * fw * .20; c.fillStyle = '#000'; for (const zn of [-1, 1]) { c.beginPath(); c.ellipse(X + zn * fw * .36 + sx, Y - fw * 1.28, r, r * 1.75 * ot, 0, 0, 7); c.fill(); } }; const shag_ = t0 - (K.t || 0), skolko = shag_ > .012 || !K.t ? 3 : shag_ > .0085 ? 2 : 1, dt_ = K.t ? cl(shag_, 0, .05) : 0, tesno = (K.sp = (K.sp || 0) + (ss(.35, .9, abs(D.k.x)) - (K.sp || 0)) * (1 - exp(-dt_ * 1.3))), og = K.og.map((o) => { const j = o.j, q = (o.q + sosh * (.5 + .5 * h1(j))) * (1 - (o.r < 2 ? .46 : .38) * tesno), bl = D.k.x - (K.cj[j] || 0), d = bl * (1 - exp(-dt_ * (1.5 + 2.8 * h1(j * 3.3)) * (cos(o.a) * bl > 0 ? 2 : 1))); K.cj[j] = (K.cj[j] || 0) + d; K.vj[j] = mix(K.vj[j] || 0, abs(d) * 1.8 / max(dt_, .004), .15);      // к кому он идёт, тот пятится сразу, остальные подтягиваются
-          const beg = cl(K.vj[j] * 3.5 + ss(0, .25, sosh)); return [...mimo(W / 2 + K.cj[j] * SH + (m.rx + 8) * q * cos(o.a) + 3 * sin(t0 * 1.3 + j), K.dal(m.ry * q * sin(o.a)) + sm, 44 * h1(j * 7.7), j + 1), o, beg * 13 * abs(sin(t0 * 10 + j * 2.1)), VOL(o.r, h1(j * 5.7))]; }).filter(([X, Y]) => X > -40 && X < W + 40 && Y < H + 60).sort((a, b) => a[1] - b[1]); K.t = t0;
-        for (let j = 0; j < (D.tel ? 250 : 620); j++) { const q = h1(j * 3.1) ** .8, Y = m.Yh - (D.tel ? 40 : 66) + (D.tel ? 120 : 104) * q + sm, X = X0 + (h1(j * 1.7) + .012 * sin(t0 * .9 + j)) * nx / kx, vkl = ss(.2 + 2.2 * (1 - q) + .5 * h1(j * 8.8), .9 + 2.2 * (1 - q) + .5 * h1(j * 8.8), u), pk = VOL(5 + 3 * (1 - q), h1(j * 5.1)); if (vkl < .1) continue; const b_ = vkl * (.62 + .38 * q) * (.85 + .15 * sin(t0 * 5 + j * 1.3)) * (1 - .45 * pk), r = 1 + round(1.6 * q * h1(j * 2.6)); c.fillStyle = cv(b_, .55, .95); c.fillRect(X, Y, r / kx, max(1, round((r + 1) * (1 - .5 * pk))) / ky); if (j % 5 === 0) svet(X, Y, 16 + 14 * q, .30 * b_); }
+          const beg = cl(K.vj[j] * 3.5 + ss(0, .25, sosh)); return [...mimo(W / 2 + K.cj[j] * SH + (m.rx + 8) * q * cos(o.a) + 3 * sin(t0 * 1.3 + j), K.dal(m.ry * q * sin(o.a)) + sm, 44 * h1(j * 7.7), j + 1), o, beg * 13 * abs(sin(t0 * 10 + j * 2.1)), VOL(o.r, h1(j * 5.7))]; }).filter(([X, Y]) => X > -40 - bok && X < W + 40 + bok && Y < H + 60).sort((a, b) => a[1] - b[1]); K.t = t0;
+        for (let j = 0; j < (D.tel ? 250 : 620 * (1 + bok / W)); j++) { const q = h1(j * 3.1) ** .8, Y = m.Yh - (D.tel ? 40 : 66) + (D.tel ? 120 : 104) * q + sm, X = X0 + (h1(j * 1.7) + .012 * sin(t0 * .9 + j)) * nx / kx, vkl = ss(.2 + 2.2 * (1 - q) + .5 * h1(j * 8.8), .9 + 2.2 * (1 - q) + .5 * h1(j * 8.8), u), pk = VOL(5 + 3 * (1 - q), h1(j * 5.1)); if (vkl < .1) continue; const b_ = vkl * (.62 + .38 * q) * (.85 + .15 * sin(t0 * 5 + j * 1.3)) * (1 - .45 * pk), r = 1 + round(1.6 * q * h1(j * 2.6)); c.fillStyle = cv(b_, .55, .95); c.fillRect(X, Y, r / kx, max(1, round((r + 1) * (1 - .5 * pk))) / ky); if (j % 5 === 0) svet(X, Y, 16 + 14 * q, .30 * b_); }
         const kto = (Y, n) => (Y < m.Y + 4 + sm ? 0 : n < og.length * .72 ? 1 : 2);      // 0 - за обломками
         for (let r = 0; r < skolko; r++) { const nom = K.och++ % 3, l = K.tl[nom]; for (const q of l.q) { q.save(); q.setTransform(1, 0, 0, 1, 0, 0); q.clearRect(0, 0, q.canvas.width, q.canvas.height); q.restore(); } dopis(l, () => { for (const [n_, [X, Y, o, pr, pk]] of og.entries()) { if (kto(Y, n_) !== nom) continue; const s = .26 + 1.15 * ss(m.Yh, H, Y - sm); if (Y - sm > m.Y && abs(X - x) < W * .125 && o.r < 1) continue; const v = m.s * s * o.v * mix(drozhit(o.j), 1, .5), mig = (t0 + 5 * h1(o.j * 2.2)) % (3.5 + 2 * h1(o.j)) < .12 ? 0 : 1; plamya(X, Y - pr * s, v * (1 - .46 * pk), (X < x ? 1 : -1) * (.12 + 1.15 * pk) + .10 * sin(t0 * 3 + o.j), (1.06 - .05 * o.r) * (.95 + .05 * sin(t0 * 2 + o.j * 1.7)) * (1 - .14 * pk), false, .30); if (o.r < 3 && v > 26) ochi(X, Y - pr * s, v, ss(2.35 + .1 * h1(o.j * 9), 2.5 + .1 * h1(o.j * 9), u) * mig * (1 - ss(.15, .5, pk)), x - X); } }); }
         const svetlo = (...q) => { c.globalCompositeOperation = 'lighten'; for (const l of q) poloz(l); c.globalCompositeOperation = 'source-over'; };      // ореолы в слоях непрозрачные: обычным наложением они срезали бы соседей
@@ -798,7 +891,7 @@ export function sozdat(G, iz) {
   const titry = () => { for (const [i, [s, t]] of TITRY.entries()) if (D.faza === 'titry' && D.T > t && !hint['t' + i]) { hint['t' + i] = true; iz.podpis(s, 2.9, .46); } };
 
   const draw = (gl, I) => {
-    const S = progret(gl); mera(); if (!S.proveren() || !zaprosy[e_]?.est) { if ((S.oshibka || sbojKart) && !st.oshibka) { st.oshibka = S.oshibka || sbojKart; console.warn('вершина:', st.oshibka); } return; }
+    const S = progret(gl); mera(); if (!S.proveren() || !gotovo()) { if ((S.oshibka || sbojKart) && !st.oshibka) { st.oshibka = S.oshibka || sbojKart; console.warn('вершина:', st.oshibka); } return; }
     const n0 = performance.now(); zagotovit(I); titry();
     [c, f, g, KX, TON] = [osnA, osnB, osnG, 1, 1.15 / kx]; for (const q of [c, g, f]) { const m = q === g ? SG : 1; q.setTransform(1, 0, 0, 1, 0, 0); q.globalAlpha = 1; q.globalCompositeOperation = 'source-over'; q.fillStyle = '#000'; q.fillRect(0, 0, nx, ny); q.setTransform(kx / m, 0, 0, ky / m, -X0 * kx / m, -Y0 * ky / m); }
     if (vneshT() >= 0) { const u = vneshT(); tma = ss(0, .3, u) * (1 - ss(VNESH[3] - .4, VNESH[3] - .02, u)); KADR.vnesh(3, u); } else (KADR[D.faza === 'vse' ? 'titry' : D.faza] || KADR.ploshchadka)(); if (chast.length && tma > .02) tochki();
