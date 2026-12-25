@@ -2654,6 +2654,7 @@ const askEl = $('#ask');
 let askTop = '';
 $('#askY').addEventListener('click', () => (ev.ask ? ev.answer && ev.answer(true) : evmAnswer(true)));
 $('#askN').addEventListener('click', () => (ev.ask ? ev.answer && ev.answer(false) : evmAnswer(false)));
+askEl.addEventListener('click', () => { if (S.sound && !sound.on) toggleSound(); });   // звук был включён в прошлый раз: ответ на вопрос будит его так же, как касание линзы
 const askOver = (l, r, t, b) => {   // прямоугольник (CSS px) задевает блок памяти?
   for (let x = l; x <= r; x += 5) for (let y = t; y <= b; y += 5) if (evmHit(x, y) >= 0) return true;
   return false;
@@ -2809,7 +2810,7 @@ let running = true, lastT = now(), errors = 0;
 function frame(ms) {
   if (!running) return;
   requestAnimationFrame(frame);
-  if (chasy.mnoz !== 1) chasy.sdvig += Math.min(0.1, Math.max(0, ms / 1000 - chasy.prev)) * (chasy.mnoz - 1);
+  if (chasy.mnoz !== 1) chasy.sdvig += Math.min(chasy.mnoz ? 0.1 : 1e9, Math.max(0, ms / 1000 - chasy.prev)) * (chasy.mnoz - 1);
   chasy.prev = ms / 1000;
   const t = ms / 1000 + chasy.sdvig;
   let dt = t - lastT; lastT = t;
@@ -2825,7 +2826,7 @@ function frame(ms) {
     const tg = targetPoint(t);
     for (const e of eyes) e.update(dt, t, tg);
     sayTick(dt, t);
-    sound.update(world);
+    if (chasy.mnoz) sound.update(world);      // на паузе часы звука стоят, и команды ему только копились бы
     render(t);
     askTick();
     if (wantShot) {

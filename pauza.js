@@ -26,7 +26,7 @@ export function sozdatPauzu(G, iz) {
   const pan = el('div', 'pauza'), ramka = el('div', '', '<b>Пауза</b>', pan), dalshe = el('button', '', 'Продолжить', ramka), vyjti = el('button', '', 'Выйти', ramka);
   pan.setAttribute('role', 'dialog'); pan.setAttribute('aria-modal', 'true'); pan.setAttribute('aria-label', 'Пауза'); pan.hidden = true;
   // stoit - открыта панель; zamerlo - стоит время; t0 - время игры в миг остановки; zhdet - игрок ушёл, пока вставать было нельзя (загрузка)
-  let stoit = false, zamerlo = false, mnoz = 1, t0 = 0, kadr = null, zhdet = false;      // kadr - время первого кадра на паузе: остальные такие же
+  let stoit = false, zamerlo = false, mnoz = 1, t0 = 0, kadr = null, zhdet = false, povtor = 0, gluho = 0, klF = false;      // kadr - время первого кадра на паузе: остальные такие же
 
   // пока вкладка скрыта, кадров нет, и часы убегают вперёд: возвращаем их на миг остановки
   const chasyNazad = () => { chasy.sdvig += t0 - G.now(); chasy.prev = performance.now() / 1000; };
@@ -42,7 +42,7 @@ export function sozdatPauzu(G, iz) {
   const pusk = () => { if (stoit || !zamerlo) return; zamerlo = false; chasy.mnoz = mnoz; chasyNazad(); };
   const snyat = () => {
     if (!stoit) return;
-    stoit = false; pan.hidden = true;
+    stoit = false; pan.hidden = true; gluho = performance.now() + 350;
     if (pan.contains(document.activeElement)) document.activeElement.blur();      // иначе пробел в игре нажмёт кнопку
     // время пускаем вместе со звуком: он просыпается не сразу (0,05-0,3 с), и музыка отстала бы от боя
     const z = sound.ctx?.resume();
@@ -51,7 +51,11 @@ export function sozdatPauzu(G, iz) {
   // звук мог проснуться и на паузе: кнопка ♪ сама зовёт resume()
   const tishina = () => { if (sound.ctx?.state === 'running') sound.ctx.suspend(); };
 
+  const budit = () => { sound.ctx.resume().catch(() => {}); };
+  const kasanie = () => { if (!stoit && sound.on && sound.ctx.state !== 'running') budit(); };      // телефон будит звук только по касанию
+
   const klavisha = (e) => {
+    if (e.code === 'KeyF') klF = !!document.fullscreenElement;
     const nasha = (e.code === 'Escape' || e.code === 'KeyP') && !e.ctrlKey && !e.altKey && !e.metaKey;
     if (!stoit) {
       if (!nasha || e.repeat || e.target.closest?.('#razrab input')) return;
@@ -68,12 +72,16 @@ export function sozdatPauzu(G, iz) {
     if ((enter || e.code === 'Space') && pan.contains(document.activeElement)) document.activeElement.click();
     else if (nasha || enter) snyat();
   };
+  // второе касание «Продолжить» попало бы в кнопку под панелью (у сторожей это «Лжёт левый»)
+  const vdogonku = (e) => { if (!stoit && performance.now() < gluho && !kn.contains(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); } };
+  // первый Esc на полном экране браузер забирает себе: он только выходит из него, и паузу ставим по выходу. F - вышел сам, играет дальше
+  const ekran = () => { if (!document.fullscreenElement && !klF && iz.sama) vstat(); klF = false; };
   const mimo = (e) => { if (stoit) e.stopImmediatePropagation(); };      // главам на паузе не достаётся ничего
   const ushli = () => { if (iz.sama && !stoit && !vstat()) zhdet = true; }, vernulis = () => { zhdet = false; };
   const vkladka = () => { if (document.hidden) ushli(); else { zhdet = false; if (zamerlo) chasyNazad(); } };
-  const SL = [['keydown', klavisha, true], ...['keyup', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel'].map((n) => [n, mimo, true]), ['blur', ushli], ['focus', vernulis]];
+  const SL = [['keydown', klavisha, true], ...['keyup', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel'].map((n) => [n, mimo, true]), ['blur', ushli], ['focus', vernulis], ['pointerup', kasanie, true], ['click', vdogonku, true]];
   for (const q of SL) addEventListener(...q);
-  document.addEventListener('visibilitychange', vkladka);
+  document.addEventListener('visibilitychange', vkladka); document.addEventListener('fullscreenchange', ekran);
   // касанием кнопки нажимаются сами: пока на экране лежит второй палец, click браузер не присылает. preventDefault гасит click вдогонку
   kn.addEventListener('touchstart', (e) => { e.preventDefault(); vstat(); }, { passive: false });
   kn.addEventListener('click', vstat);
@@ -87,6 +95,7 @@ export function sozdatPauzu(G, iz) {
     shag(t) {
       if (zhdet) vstat();
       if (stoit) tishina();
+      else if (sound.on && sound.ctx.state !== 'running' && !(t < povtor)) { povtor = t + 1; budit(); }      // звук после паузы не проснулся сам
       if (zamerlo) { kadr ??= t; chasy.sdvig -= t - kadr; }      // кадр задержался дольше 0,1 с - часы сайта столько не вычитают, и картинка бы дрогнула
       const net = stoit || !iz.mozhno(); if (kn.hidden !== net) kn.hidden = net;
       return zamerlo;
@@ -96,7 +105,7 @@ export function sozdatPauzu(G, iz) {
     stop() {
       snyat(); pusk();
       for (const q of SL) removeEventListener(...q);
-      document.removeEventListener('visibilitychange', vkladka);
+      document.removeEventListener('visibilitychange', vkladka); document.removeEventListener('fullscreenchange', ekran);
       css.remove(); kn.remove(); pan.remove();
     },
   };

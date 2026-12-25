@@ -324,7 +324,8 @@ export function sozdat(G, iz) {
   };
   const gotovo = () => zaprosy[e_]?.est && (!bok || SHIR.K || L);      // первый кадр на широком экране ждёт бока; окно растянули посреди сцены - бока появятся, когда досчитаются
 
-  const iskra = (x, y, vx, vy, T_, o = {}) => { if (chast.length < (D.faza === 'kon' ? 1100 : 420)) chast.push({ x, y, vx, vy, t: 0, T: T_, ya: 1, te: .9, he: .9, g: 0, ...o }); };
+  let zastyl = false, tR = -1;      // кадр тот же, что и был (пауза): рисование новых искр не добавляет
+  const iskra = (x, y, vx, vy, T_, o = {}) => { if (!zastyl && chast.length < (D.faza === 'kon' ? 1100 : 420)) chast.push({ x, y, vx, vy, t: 0, T: T_, ya: 1, te: .9, he: .9, g: 0, ...o }); };
   const vspleskK = (x, y, n, v, o) => { for (let i = 0; i < n; i++) { const a = 6.283 * Math.random(), q = v * (.3 + .7 * Math.random()); iskra(x, y, q * cos(a), q * sin(a), .4 + .7 * Math.random(), o); } };
   const gde = () => vKadr(PLO[e_], D.o.X, D.o.z), blikGde = () => { const [x, y] = PLO[e_].dary[3]; return [x, y - M.blik[0]]; };
   const mestoZl = () => { const u = D.faza === 'zlo' ? ss(.2, 2.5, D.T) : 1; return [M.zl[0], M.zl[1] + sm * .8 + (1 - u) * (D.tel ? 620 : 470), M.zl[2]]; };
@@ -336,11 +337,12 @@ export function sozdat(G, iz) {
   const gora = (x) => M.k0.Y + M.k0.A * abs(x / M.W * 2 - 1) ** 1.25 + 16 * sin(x * .013) + 9 * sin(x * .041 + 1);      // золотая гора
   function naUroven(n) {
     D = nachaloV(MESTO[n] || 'podem', mera()); hint = {}; chast = []; tryas = vsp = zev = 0; tma = 0; if (n > 6) D.vybor = n - 7; else if (n >= 4) { const q = PLO[e_]; D.vybor = D.dar = 3; D.o.X = q.md[3][0] - q.rad * .7; D.o.z = q.md[3][1] - .1; }
-    Object.assign(st, { uroven: n, konec: false, T: 0, faza: D.faza }); iz.ubrat(); if (n) blur();
+    Object.assign(st, { uroven: n, konec: false, T: 0, faza: D.faza }); iz.ubrat(); if (n) blur(); srazu3 = n === 3;
   }
 
   // --- звуки: простые тоны, пока для вершины нет записей. Последняя нота мелодии Блика (ля) звучит здесь впервые за игру
   const MEL = [329.6, 493.9, 740, 987.8, 880], shkat = (hz, dl = 1.8, gr = .06) => { zv.ton(hz, hz, dl, gr, 'triangle'); zv.ton(hz * 2, hz * 2, dl * .6, gr * .4, 'sine'); };
+  let srazu3 = false;      // вошли сразу на выбор: подсказка, что делать с дарами, приходит с событием 'vybor', а его при таком входе нет
   let noty = [];      // [осталось секунд, что сделать]: по времени игры, поэтому на паузе ноты ждут, а не слипаются
   const zvuk = (s) => {
     if (iz.muz?.sob(s, D)) { /* сыграла запись */ }
@@ -388,8 +390,9 @@ export function sozdat(G, iz) {
   const govorit = (dt) => { let z = .12; const S = G.say; if (S && EGO.has(S.text) && S.shown > 0 && S.shown < S.text.length) { const q = S.text[S.shown - 1].toLowerCase(); z = 'аоэя'.includes(q) ? .62 : 'уыеёию'.includes(q) ? .42 : /[а-я]/.test(q) ? .2 : .08; } zev += (z - zev) * (1 - exp(-dt * (z > zev ? 24 : 13))); };
 
   const shag = (dt, t) => {
-    if (!akt || dt <= 0 || st.konec) return; dt = min(.085, dt); t0 = t; mera(); if (!gotovo()) return;
+    if (!akt || dt <= 0 || st.konec) return; dt = min(.085, dt); t0 = t; zastyl = false; mera(); if (!gotovo()) return;
     shagV(D, dt, napr()); st.T = D.T; st.faza = D.faza; st.uroven = max(0, MESTO.indexOf(D.faza === 'dary' ? 'zlo' : D.faza === 'zhel' ? 'vybor' : D.faza)) + (D.faza === 'kon' ? D.vybor : 0);
+    if (srazu3) { srazu3 = false; D.sob.push('vybor'); }
     if (noty.length) noty = noty.filter((q) => (q[0] -= dt) > 0 || q[1]());
     for (const s of [...D.sob]) { zvuk(s); if (st.konec) return; }
     vsp *= exp(-dt * 3); tryas *= exp(-dt * (D.faza === 'isp' && D.T > T.drozh ? .25 : 7)); govorit(dt);
@@ -892,7 +895,7 @@ export function sozdat(G, iz) {
 
   const draw = (gl, I) => {
     const S = progret(gl); mera(); if (!S.proveren() || !gotovo()) { if ((S.oshibka || sbojKart) && !st.oshibka) { st.oshibka = S.oshibka || sbojKart; console.warn('вершина:', st.oshibka); } return; }
-    const n0 = performance.now(); zagotovit(I); titry();
+    const n0 = performance.now(); zastyl = t0 === tR; tR = t0; zagotovit(I); titry();
     [c, f, g, KX, TON] = [osnA, osnB, osnG, 1, 1.15 / kx]; for (const q of [c, g, f]) { const m = q === g ? SG : 1; q.setTransform(1, 0, 0, 1, 0, 0); q.globalAlpha = 1; q.globalCompositeOperation = 'source-over'; q.fillStyle = '#000'; q.fillRect(0, 0, nx, ny); q.setTransform(kx / m, 0, 0, ky / m, -X0 * kx / m, -Y0 * ky / m); }
     if (vneshT() >= 0) { const u = vneshT(); tma = ss(0, .3, u) * (1 - ss(VNESH[3] - .4, VNESH[3] - .02, u)); KADR.vnesh(3, u); } else (KADR[D.faza === 'vse' ? 'titry' : D.faza] || KADR.ploshchadka)(); if (chast.length && tma > .02) tochki();
     // Глаз ядра: стоит на своём месте кадра, смотрит на огонька; в темноте его нет

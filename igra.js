@@ -83,7 +83,7 @@ export const UCH = [
   { im: 'Высокие камни', x0: 0.1 },       // прячут и стоя
   { im: 'Низкие камни', x0: 4.25 },       // прячут, только если пригнуться
   { im: 'Трава', x0: 7.85 },              // прячет от взгляда, от волны - нет; побежишь в рост - загорится
-  { im: 'Цепочка у вулкана', x0: 11.95 }, // глаз бьёт по ритму, камни вперемешку
+  { im: 'Цепочка у вулкана', x0: 11.87 }, // глаз бьёт по ритму, камни вперемешку; x0 - за камнем: сюда ставит «Продолжить»
 ];
 // V - высокий камень, N - низкий
 const PUT = [
@@ -951,7 +951,7 @@ export async function start(G, iz = {}) {
 
   // --- звук (если включён кнопкой ♪)
   const zv = {
-    ok: () => sound.on && sound.ctx,
+    ok: () => sound.on && sound.ctx?.state === 'running',      // часы звука стоят - звуки не копим: проснувшись, они ударили бы все разом
     shum(dur, f0, f1, g, type = 'lowpass', q = 0.8) {
       if (!this.ok()) return;
       const c = sound.ctx, t0 = c.currentTime;
@@ -1561,8 +1561,10 @@ export async function start(G, iz = {}) {
 
   // --- место для «Продолжить»: пишем, когда огонёк продвинулся; назад запись не откатывается. Не пишем по ссылкам разработчика
   const pisat = !['dev', 'scena', 'put'].some((k) => q.has(k));
-  let zapisano = opt.uch || 0;
+  // начал сначала, а дальняя запись есть (в событии «Сначала» - единственный способ пересмотреть его): держим её, пока новая игра не дошла до паутины
+  let zapisano = opt.uch || (iz.sobytie && pisat && sohranyonnoe() ? UCH.length : 0);
   const zapomnit = () => {
+    if (etap?.gotov && etap.scena.st.faza === 'titry') { if (zapisano < Infinity) { zapisano = Infinity; steret(); } return; }      // титры пошли - игра пройдена
     const uch = st.faza === 'igra' ? uchastok() : etap?.gotov ? nomer(GLAVY, etap.modul.im, etap.scena.st.uroven) : 0;
     if (uch > zapisano) { zapisano = uch; zapisat(GLAVY, uch, st.ogney); }
   };
@@ -1634,7 +1636,7 @@ export async function start(G, iz = {}) {
     podpis(text, 0, 0.84); btns('Да', bylo ? 'Сначала' : 'Нет');
     const da = await otvet(text);
     G.sayStop();
-    if (bylo) { if (da) { zapisano = opt.uch = bylo.uch; st.ogney = bylo.ogney; naStart(); } }
+    if (bylo) { if (da) { zapisano = opt.uch = bylo.uch; st.ogney = bylo.ogney; naStart(); } else zapisano = UCH.length; }
     else if (!da) { podpis('Как хочешь.', 2.5, 0.84); setTimeout(vyhod, 2600); return; }
   }
   if (G.vremenno) G.vremenno(VID);
