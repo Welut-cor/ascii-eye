@@ -128,8 +128,8 @@ export function panel(I, iz) {
     return b;
   });
   let zanyat = false, zhiv = true;
-  const zapas = [];   // отложенные ответы
-  const pozzhe = (f, ms) => zapas.push(setTimeout(() => { if (zhiv) f(); }, ms));
+  let zapas = [];   // отложенные ответы: [сколько ещё ждать, с; что сделать]. Идут по времени игры - на паузе стоят
+  const pozzhe = (f, s) => zapas.push([s, f]);
   const vs = I.voprosy.map((v, n) => {
     const b = el('button', 'v'); b.type = 'button';
     const l = el('i'), t = el('span', '', v.text), p = el('i');
@@ -154,8 +154,8 @@ export function panel(I, iz) {
       rech[i].textContent = DA(o[i]) + '.'; rech[i].classList.add('vid');
       vs[n].i[i].textContent = DA(o[i]); vs[n].i[i].classList.add('est');
       iz.otvet(i, o[i]);
-    }, 380 + 720 * i));
-    pozzhe(() => { zanyat = false; obnov(); if (I.zadano >= I.limit) iz.konchilis(); else if (o[0] === o[1]) iz.porovnu?.(); }, 1450);
+    }, .38 + .72 * i));
+    pozzhe(() => { zanyat = false; obnov(); if (I.zadano >= I.limit) iz.konchilis(); else if (o[0] === o[1]) iz.porovnu?.(); }, 1.45);
   }
   // Клавиши: цифры - вопросы, стрелки водят выделение, Enter нажимает.
   const klavisha = (e) => {
@@ -180,8 +180,10 @@ export function panel(I, iz) {
   document.body.append(koren);
   obnov();
   return {
-    // y - где начинается панель, duhi - места ответов над огнями и низ чаш (px). Возвращает высоту панели
-    mesto(y, duhi) {
+    // y - где начинается панель, duhi - места ответов над огнями и низ чаш (px), dt - сколько прошло времени игры, с. Возвращает высоту панели
+    mesto(y, duhi, dt = 1 / 60) {
+      const pora = zapas.filter((q) => (q[0] -= dt) <= 0);
+      if (pora.length) { zapas = zapas.filter((q) => q[0] > 0); for (const q of pora) if (zhiv) q[1](); }
       const vys = niz.offsetHeight, shir = innerWidth >= 2200, l0 = niz.offsetLeft, l1 = l0 + spisok.offsetLeft, l2 = l1 + spisok.offsetWidth;
       const top = Math.round(Math.min(y, innerHeight - vys - 8));   // низ списка не уходит за экран
       // на широком экране каждая кнопка «Лжёт» стоит под чашей своего сторожа, а не посреди пустого поля
@@ -191,6 +193,6 @@ export function panel(I, iz) {
       rech.forEach((e, i) => { e.style.left = Math.round(duhi[i][0]) + 'px'; e.style.top = Math.round(duhi[i][1]) + 'px'; });
       return vys;
     },
-    ubrat() { zhiv = false; zapas.forEach(clearTimeout); removeEventListener('keydown', klavisha, true); koren.remove(); },
+    ubrat() { zhiv = false; zapas = []; removeEventListener('keydown', klavisha, true); koren.remove(); },
   };
 }

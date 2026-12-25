@@ -302,10 +302,10 @@ export function sozdat(G, iz) {
     });
     mestoPaneli();
   }
-  function mestoPaneli() {
+  function mestoPaneli(dt = 0) {
     if (!pan) return;
     const { VH } = G.view(), { X, Y } = vid, nad = vid.port ? min(150, Y(YV) - .51 * vid.K) : 0;      // на низком телефоне ответ стоит между подписью и глазами сторожа
-    nizP = pan.mesto(Y(YV) + (VH < 481 ? 6 : 16), [0, 1].map((j) => [X(VOROTA + (j ? 1 : -1) * STRAZH / ED), max(VH * (vid.port ? .22 : .15), nad, Y(YV - (48 - vid.M * 440) / ED)), Y(YV - 48 / ED)]));
+    nizP = pan.mesto(Y(YV) + (VH < 481 ? 6 : 16), [0, 1].map((j) => [X(VOROTA + (j ? 1 : -1) * STRAZH / ED), max(VH * (vid.port ? .22 : .15), nad, Y(YV - (48 - vid.M * 440) / ED)), Y(YV - 48 / ED)]), dt);
   }
   function naUroven(n) {
     ubratPanel(); govor = [{ t: -9 }, { t: -9 }]; iskry = [];
@@ -398,7 +398,7 @@ export function sozdat(G, iz) {
     shagUgli(D, dt, input.dir(), input.svet(), obzor(), !!iz.opt.bessmert);
     st.T = D.T; st.faza = D.faza; st.uroven = D.isp || D.faza === 'pechat' ? 3 : D.rub === 3 ? 2 : D.rub ? 1 : 0;
     if (D.og.length > svoi) for (let i = 0; i < 12; i++) { const x = D.og.at(-1).x; iskra(x + (random() - .5) * .04, zem(x) + .012, (random() - .5) * .30, .10 + .28 * random(), .35 + .5 * random(), 1); }   // угли вспыхнули
-    shagNaverhu(dt); shagIskr(dt); kamera(dt); mestoPaneli();
+    shagNaverhu(dt); shagIskr(dt); kamera(dt); mestoPaneli(dt);
     if (['put', 'sgorel'].includes(D.faza)) { G.world.rage = D.g.rage * .85; G.world.rageHold = G.now() + .2; } else if (D.faza !== 'vzglyad') G.world.rage = 0;
     if (D.o.x > LEST && D.faza === 'put' && Math.floor(byloY * 75) !== Math.floor(D.o.y * 75)) zv.ton(178, 81, .13, .048);
     if (D.otd > 0 && random() < dt * 22) zv.tresk(.5 + .5 * D.otd);
