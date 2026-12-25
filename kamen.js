@@ -154,7 +154,9 @@ export function sozdatKamen() {
     // окошко сверху, под подписью; если накрывает камень - поднять, сколько можно
     const y = Math.max(podp, H * (kam.verh ?? 0.118), Math.min(H * (port ? 0.165 : 0.155), kam.y - kam.h * 1.16 - okno.offsetHeight - 10));
     okno.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`;
-    klav.style.transform = `translate(${Math.round(kam.x)}px,${Math.round(kam.y - kam.h - 30)}px) translateX(-50%)`;
+    // ярлык у края экрана не обрезается, а с ушедшим камнем уезжает и он
+    const pol = klav.offsetWidth / 2 + 8, kx = kam.x + Math.max(0, Math.min(pol, pol - kam.x)) - Math.max(0, Math.min(pol, kam.x - W + pol));
+    klav.style.transform = `translate(${Math.round(kx)}px,${Math.round(kam.y - kam.h - 30)}px) translateX(-50%)`;
   };
   // точка на камне или на открытом окошке
   const naKamne = (x, y) => kam && Math.abs(x - kam.x) < kam.w / 2 + 14 && y > kam.y - kam.h - 14 && y < kam.y + 14;
