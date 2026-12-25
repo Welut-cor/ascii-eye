@@ -99,7 +99,8 @@ const CSS = `
  #duhi .kto.l{grid-column:1;grid-row:1}#duhi .kto.p{grid-column:2;grid-row:1}
  #duhi .kto{padding:10px 4px;width:100%;letter-spacing:.02em}
  #duhi .spisok{grid-column:1/3;grid-row:2}
- #duhi .v{min-height:40px;grid-template-columns:2.9em 1fr 2.9em;padding:3px 2px}
+ #duhi .spisok{gap:0}
+ #duhi .v{min-height:44px;border:solid transparent;border-width:1.5px 0;background-clip:padding-box!important;grid-template-columns:2.9em 1fr 2.9em;padding:3px 2px}
 }
 @media (max-height:480px){
  #duhi{font-size:12px}
@@ -179,10 +180,16 @@ export function panel(I, iz) {
   document.body.append(koren);
   obnov();
   return {
-    // y - где начинается панель, duhi - места ответов над огнями (px)
+    // y - где начинается панель, duhi - места ответов над огнями и низ чаш (px). Возвращает высоту панели
     mesto(y, duhi) {
-      niz.style.top = Math.round(Math.min(y, innerHeight - niz.offsetHeight - 8)) + 'px';   // низ списка не уходит за экран
+      const vys = niz.offsetHeight, shir = innerWidth >= 2200, l0 = niz.offsetLeft, l1 = l0 + spisok.offsetLeft, l2 = l1 + spisok.offsetWidth;
+      const top = Math.round(Math.min(y, innerHeight - vys - 8));   // низ списка не уходит за экран
+      // на широком экране каждая кнопка «Лжёт» стоит под чашей своего сторожа, а не посреди пустого поля
+      const sdvig = kto.map((b, i) => { const w = b.offsetWidth / 2, x = duhi[i][0]; return shir ? Math.round((i ? Math.max(x, l2 + 14 + w) : Math.min(x, l1 - 14 - w)) - l0 - b.offsetLeft - w) : 0; });
+      niz.style.top = top + 'px';
+      kto.forEach((b, i) => { b.style.transform = shir ? `translate(${sdvig[i]}px,${Math.max(0, Math.round(duhi[i][2] + 6 - top))}px)` : ''; });
       rech.forEach((e, i) => { e.style.left = Math.round(duhi[i][0]) + 'px'; e.style.top = Math.round(duhi[i][1]) + 'px'; });
+      return vys;
     },
     ubrat() { zhiv = false; zapas.forEach(clearTimeout); removeEventListener('keydown', klavisha, true); koren.remove(); },
   };

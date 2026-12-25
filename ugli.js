@@ -12,6 +12,7 @@ import { nachalo, shagUgli, zem, stupeni, rydom, zazhzheno, vidno, razmer, clamp
 const { sin, min, max, abs, exp, log, hypot, random } = Math;
 const VYSOTA = 3054 / ED, GLAZ = 604.8 / ED;   // Глаз над порогом и его размер у настоящей башни
 const N = 18, U = 6, NI = 40, STRAZH = 400;
+const KRAY = .19;                             // телефон: ближе к левому краю огонёк на подходе не бывает, доля ширины
 const PODOSHLA = VOROTA - .66;                 // здесь башня уже в полный рост, дальше огонёк поднимается по её ступеням
 
 const VSTAVKI = {
@@ -235,7 +236,7 @@ export function sozdat(G, iz) {
   const ogni = new Float32Array(N * 4), ogni2 = new Float32Array(N * 4), ugli = new Float32Array(U * 4);
   const str = new Float32Array(8), rot = new Float32Array(8), glz = new Float32Array(8);
   const RA = new Float32Array(48), TA = new Float32Array(256), IA = new Float32Array(NI * 4);
-  let D, vid, fx, aktivno = true, sklon = null, hint, kad = 0, pan = null, govor = [{ t: -9 }, { t: -9 }], iskry = [], iskraT = 0, begT = 0, perT = 0;
+  let D, vid, fx, aktivno = true, sklon = null, hint, kad = 0, pan = null, govor = [{ t: -9 }, { t: -9 }], iskry = [], iskraT = 0, begT = 0, perT = 0, nizP = 338;      // nizP - высота панели вопросов, точек: до открытия - как на телефоне
   const pod = (msg, sec = 3) => iz.podpis(msg, sec, vid.port ? .125 : .08);
   const odin = (k, cond, msg, sec) => { if (cond && !hint[k]) { hint[k] = true; pod(msg, sec); } };
   const iskra = (x, y, vx, vy, T, yark) => { if (iskry.length < NI) iskry.push({ x, y, vx, vy, t: 0, T, yark }); };
@@ -247,7 +248,9 @@ export function sozdat(G, iz) {
     const otlet = F === 'konec' ? 10 : F === 'vzglyad' ? D.t : 0, up = ease(0, 4.1, otlet), dal = ease(4.5, 8.2, otlet), put = sklon ? D.t / SPUSK.T : 1, start = sklon ? ss(0, .62, put) : 1;
     const k0 = min(VH, VW / .95), k1 = min(VH / 1.25, VW / (port ? 1.5 : 2.022)) , k2 = min(VH / 2.0889, VW / 1.6556), k3 = min(VH / (port ? 4.8333 : 4.7222), VW / 2.4333);
     const q = ease(TEN + .25, U_VOROT - .02, fx), anchor = port ? .27 : .38, vw0 = VW / k0, pk = clamp(fx / TEN);
-    const kadT = U_BASHNI.includes(F) && F !== 'pechat' && F !== 'pozhar' ? 1 : 0;       // под порогом место вопросам, над чашами - пожару
+    let kadT = U_BASHNI.includes(F) && F !== 'pechat' && F !== 'pozhar' ? 1 : 0;       // под порогом место вопросам, над чашами - пожару
+    // на низком телефоне порог поднимается ещё, чтобы панель легла под чаши, но не выше, чем пускают ответы над глазами сторожей
+    if (kadT && port) kadT = max(1, (.69 - max(VH - 24 - nizP, max(.22 * VH, 140) + .51 * k1) / VH) / .13);
     kad = srazu ? kadT : sled(kad, kadT, dt, 2.6);
     // башня
     const S0 = (port ? mix(.125, .150, pk) : mix(.150, .215, pk)) / GLAZ, eyeY0 = port ? mix(.50, .58, pk) : mix(.55, .60, pk);
@@ -257,8 +260,10 @@ export function sozdat(G, iz) {
     const e1 = VOROTA - PODOSHLA, h2 = dd * dd * (3 - 2 * dd);
     const bx = fx >= PODOSHLA ? VOROTA : fx + mix(otst, e1, h2) - (dd * dd * dd - dd * dd) * L;   // сперва стоит на экране, потом - на земле
     // экран
-    const K1 = exp(mix(mix(mix(log(k0), log(k1), q), log(k2), up), log(k3), dal)), vw1 = VW / K1, vh1 = VH / K1;
+    const qm = port ? ease(TEN + .25, TEN + 1.35, fx) : q;      // на телефоне отъезжает раньше: в узкий кадр должны войти и огонёк, и башня
+    const K1 = exp(mix(mix(mix(log(k0), log(k1), qm), log(k2), up), log(k3), dal)), vw1 = VW / K1, vh1 = VH / K1;
     let cx = mix(mix(fx + (.5 - anchor) * vw1, VOROTA, q), VOROTA, up);
+    if (port && q > 0) { const m = (fx - cx) / vw1 + .5; cx = fx + (.5 - max(m, KRAY) - max(0, .08 - abs(m - KRAY)) ** 2 / .32) * vw1; }   // к башне не раньше, чем огонёк: у левого края он ждёт её, без рывка
     let cy = mix(mix((.5 - (port ? .40 : .22)) * vh1, YV + vh1 * mix(port ? .19 : .301, port ? .06 : .13, kad), q), YV + VYSOTA - vh1 * mix(.236, .326, dal), up);
     let K = K1;
     if (sklon) {
@@ -299,8 +304,8 @@ export function sozdat(G, iz) {
   }
   function mestoPaneli() {
     if (!pan) return;
-    const { VH } = G.view(), { X, Y } = vid;
-    pan.mesto(Y(YV) + (VH < 481 ? 6 : 16), [0, 1].map((j) => [X(VOROTA + (j ? 1 : -1) * STRAZH / ED), max(VH * (vid.port ? .22 : .15), Y(YV - (48 - vid.M * 440) / ED))]));
+    const { VH } = G.view(), { X, Y } = vid, nad = vid.port ? min(150, Y(YV) - .51 * vid.K) : 0;      // на низком телефоне ответ стоит между подписью и глазами сторожа
+    nizP = pan.mesto(Y(YV) + (VH < 481 ? 6 : 16), [0, 1].map((j) => [X(VOROTA + (j ? 1 : -1) * STRAZH / ED), max(VH * (vid.port ? .22 : .15), nad, Y(YV - (48 - vid.M * 440) / ED)), Y(YV - 48 / ED)]));
   }
   function naUroven(n) {
     ubratPanel(); govor = [{ t: -9 }, { t: -9 }]; iskry = [];
