@@ -849,7 +849,7 @@ export function upravlenie(G, svet=false) {
 export function sozdat(G,iz) {
   const zv=iz.zv, input=upravlenie(G), coarse=matchMedia('(pointer:coarse)').matches;
   const st={uroven:0,faza:'sklon',konec:false,oshibka:'',T:0};
-  let D, cx, cy, kraj, utopil=false, pereletel=false, tilt=0, bryzgi=[], veter, vid, opyt, aktivno=true;
+  let D, cx, cy, kraj, utopil=false, pereletel=false, tormozil=false, tilt=0, bryzgi=[], veter, vid, opyt, aktivno=true;
   const veterZvuk=zvukVetra(G.sound);
   let oporaX = .46, oporaY;
   const pod=(msg,sec=3.1)=>iz.podpis(msg,sec,vid.port ? 0.117:.079);
@@ -911,7 +911,7 @@ export function sozdat(G,iz) {
       iz.ubrat(); iskry(32); zv.smert();
     } else if(im==='povtor') {
       zv.rozhd(); iskry(15);
-      if(D.i) pod(D.i===3?'Отпусти в прыжке, внизу держи снова.':D.i===4?(utopil?'Обломок тонет. Уходи с первым порывом.':pereletel?'Тормози раньше.':'Тормози позже.'):'Шагай в начале порыва.',2.6);
+      if(D.i) pod(D.i===3?'Отпусти в прыжке, внизу держи снова.':D.i===4?(utopil?'Обломок тонет. Уходи с первым порывом.':pereletel?'Тормози раньше.':tormozil?'Тормози позже.':'Шагай в начале порыва.'):'Шагай в начале порыва.',2.6);
       utopil=false;
     } else if(im==='spusk') {
       iz.ubrat(); iskry(22); zv.shum(3.4,420,120,.10,'bandpass',.7); zv.ton(98,147,1.6,.03);
@@ -924,6 +924,7 @@ export function sozdat(G,iz) {
   function shag(dt) {
     if(!aktivno||dt<=0) return;
     dt=min(dt,.085);
+    if(D.faza==='sklon') tormozil=false; else if(D.faza==='polet' && input.dir()<0) tormozil=true;
     shagVetra(D,dt,input.dir(),!!iz.opt.bessmert);
     st.T=D.T; st.uroven=min(PROLET.length-1,D.i); st.faza=D.faza;
     const o=D.o;
