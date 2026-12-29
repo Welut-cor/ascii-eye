@@ -167,8 +167,8 @@ export function sozdat(G, iz) {
     else if (s === 'vstal') { Z.shum(1.1, 260, 90, .16); Z.ton(52, 38, 1.4, .16); }
     else if (s === 'glaza') { Z.ton(41, 62, 1.8, .18, 'sawtooth'); Z.shum(1.6, 90, 420, .10); }
     else if (s === 'svet') { vsp = 1; tryas = 7; kriknut(1, 1.7); Z.udar(); }
-    else if (s === 'boj') { videl = true; try { localStorage.setItem('glaz.igra.zal', '1'); } catch (e) { /* пусто */ } if (touch) pod('Веди пальцем - уворачивайся.', 2.2); else pod('Стрелки - уворачивайся.', 2.2); }
-    else if (s === 'gotov') { if (PODSK[z] && (D.t > .1 || D.n)) odin(z, ...PODSK[z]); if (z === 'cepi') Z.ton(1500, 1900, .07, .02, 'square'); else if (z === 'vzglyad') Z.ton(90, 190, PRED, .07, 'sawtooth'); }
+    else if (s === 'boj') { videl = true; try { localStorage.setItem('glaz.igra.zal', '1'); } catch (e) { /* пусто */ } if (touch) pod('Веди пальцем - уворачивайся.', 1.4); else pod('Стрелки - уворачивайся.', 1.4); }
+    else if (s === 'gotov') { if (PODSK[z]) odin(z, ...PODSK[z]); if (z === 'cepi') Z.ton(1500, 1900, .07, .02, 'square'); else if (z === 'vzglyad') Z.ton(90, 190, PRED, .07, 'sawtooth'); }
     else if (s === 'udar') {
       vsp = max(vsp, .55); udarT = t0; kriknut(.3, .24);
       if (z === 'klavishi') { Z.shum(.5, 2600, 200, .22); tryas = max(tryas, 3); }
@@ -204,6 +204,8 @@ export function sozdat(G, iz) {
     shagBoj(D, dt, D.faza === 'boj' ? napr() : null, !!iz.opt.bessmert);
     st.T = D.T; st.faza = D.faza; st.uroven = D.faza === 'zal' ? 0 : D.n > 4 ? 6 : D.n + 1;
     for (const s of [...D.sob]) { zvuk(s); if (st.konec) return; }
+    // правила - до удара, чтобы их успели прочесть
+    if (D.faza === 'boj' && D.n === 0 && D.t > -1) odin('klavishi', ...PODSK.klavishi); if (D.faza === 'boj' && D.n === 4 && D.t > -1.5) odin('kolca', ...PODSK.kolca);
     if (D.faza === 'zal') odin('zal', 'VII. Орган', 2.2); if (D.faza === 'zal' && videl && D.T > 2.6 && D.T < 5) odin('prop', touch ? 'Тронь экран, чтобы пропустить.' : 'Пробел - пропустить.', 3);
     vsp *= exp(-dt * 3.6); tryas *= exp(-dt * 9);
     licom(dt);

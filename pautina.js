@@ -523,7 +523,7 @@ export function sozdat(G, iz) {
     const p = pob.p, a = A0() + p.s;
     for (const s of pob.sob) {
       if (s === 'udar') { tryahnut(0.010); zv.shum(0.16, 900, 160, 0.30); for (let i = 0; i < 14; i++) iskra(st.ogon[0] + 0.02, st.ogon[1], -0.25 * Math.random(), 0.4 * (Math.random() - 0.5), 0.3 + 0.4 * Math.random()); odin('kamen', 'Камни сбивают с ног.', 2); }
-      else if (s === 'suh') { zv.vspyh(); odin('suh', 'Сухая паутина горит - он ждёт, пока прогорит.', 3); }
+      else if (s === 'suh') { zv.vspyh(); pob.vsp = pob.T; for (let i = 0; i < 26; i++) iskra(st.ogon[0], st.ogon[1], -0.10 - 0.45 * Math.random(), 0.55 * (Math.random() - 0.5), 0.4 + 0.7 * Math.random()); odin('suh', 'Горит! Он отстал.', 2.4); }
       else if (s === 'kokon') { osvobodit({ a: A0() + KOK[pob.posl].s, c: KOK[pob.posl].c }); iz.muz?.sob('kokon') || zv.ton(420, 1250, 0.7, 0.07, 'triangle'); }
       else if (s === 'prised') { zv.shum(0.45, 2400, 5200, 0.16, 'bandpass', 2); odin('pryzh', 'Уйди из круга!', 2); }
       else if (s === 'pryzhok') { zv.ton(70, 210, 0.45, 0.28, 'sawtooth'); zv.shum(0.45, 400, 1600, 0.12); }
@@ -543,6 +543,9 @@ export function sozdat(G, iz) {
     pobegSob();
     if (st.faza !== 'pobeg') return;
     if (!st.opyt.vbok && st.T > 1.6) odin('vbok', coarse ? (port ? 'Веди пальцем влево и вправо.' : 'Веди пальцем вверх и вниз.') : port ? 'Влево и вправо - уворачивайся.' : 'Вверх и вниз - уворачивайся.', 3);
+    if (pob.s > 4.6 && pob.s < SUH[0].s) odin('suh0', 'Жги сухую паутину - он отстанет.', 3);
+    // сухая паутина впереди тлеет: видно, что это топливо, а не липкая сеть
+    for (const [i, k] of SUH.entries()) if (pob.gor[i] < 0 && k.s > pob.s - .1 && k.s < pob.s + 1.7 && Math.random() < dt * 16) { const u = 6.283 * Math.random(), r = .07 * Math.sqrt(Math.random()); iskra(A0() + k.s + r * Math.cos(u), k.c + r * Math.sin(u), 0.03 * (Math.random() - 0.5), 0.03 * (Math.random() - 0.5), 0.5 + 0.7 * Math.random()); }
     if (Math.random() < dt * 34) iskra(st.ogon[0], st.ogon[1], 0.10 * (Math.random() - 0.5), 0.14 * (Math.random() - 0.5), 0.4 + 0.7 * Math.random());
     shagZv -= dt; if (shagZv < 0 && p.rez === 'bezhit') { shagZv = 0.085 + 0.03 * Math.random(); zv.shum(0.05, 420, 120, 0.05 + 0.10 * clamp(1 - (pob.s - p.s) / 0.5, 0, 1)); }
   };
@@ -780,8 +783,10 @@ export function sozdat(G, iz) {
         const [c0, w] = osT(k.s), st1 = k.c > c0 ? c0 + w : c0 - w, sp = [], kr = [[], []], lu = 9;
         for (let j = 0; j < lu; j++) { const u = j / lu * 6.283 + 0.5 * h1(i * 9 + j), r = k.r * 0 + 0.074 * (0.8 + 0.45 * h1(i * 5 + j * 3)), e = [a + r * Math.cos(u), k.c + r * Math.sin(u)]; sp.push([[a, k.c], e]); for (const [q, f] of [[0, 0.42], [1, 0.78]]) kr[q].push([lerp(a, e[0], f), lerp(k.c, e[1], f)]); }
         sp.push([[a - 0.05, k.c], [a - 0.09, st1]], [[a + 0.05, k.c], [a + 0.08, st1]]);
-        const kk = v < 0 ? { y: 0.66, t: 0.05 } : { y: 0.9, h: 0.8, t: 1, g: 0.4 };
+        // цвет углей, а не белой паутины: волна жара идёт по нитям от середины
+        const zhar = 0.5 + 0.5 * Math.sin(t * 5 - i * 1.7), kk = v < 0 ? { y: 0.62 + 0.24 * zhar, h: 0.42 + 0.34 * zhar, t: 1, g: 0.10 + 0.22 * zhar } : { y: 0.95, h: 0.9, t: 1, g: 0.5 };
         oba(kk, (c) => { c.lineWidth = 1.1; c.beginPath(); for (const q of sp) put(c, q); for (const q of kr) put(c, q, true); c.stroke(); });
+        if (v < 0) { krug(a, k.c, 0.012 + 0.004 * zhar, { y: 0.95, h: 0.95, t: 1, g: 0.6 }); ogni.push([a, k.c, 0.16 + 0.12 * zhar, 0.10]); }
       }
       if (v >= 0 && v < 1.7) {
         // огонь разбегается поперёк хода и держит паука
@@ -820,7 +825,7 @@ export function sozdat(G, iz) {
     if (st.faza !== 'vse') {
       if (poj) { const z = clamp(st.T / 0.7, 0, 1); if (z < 1) risOgon(og[0], og[1], o.hod, t, MO * (1 - 0.6 * z), 1 - 0.6 * z); kokon(og[0], og[1], 0.6 + st.T, 0.4 + 0.75 * z, 1); krug(og[0], og[1], 0.0065, { y: 0.9 - 0.4 * k, h: 0.6, t: 1, g: 0.4 }); }
       else if (padaet) { if (k < 1) risOgon(lerp(og[0], Gr.yam.a, 0.16 * k), lerp(og[1], Gr.yam.c, 0.16 * k), o.hod + 3 * k, t, MO * lerp(1, 0.12, k), 1 - 0.75 * k); }
-      else risOgon(og[0], og[1], o.hod, t, MO, 1);
+      else { const vs = pob?.vsp != null ? Math.max(0, 1 - (pob.T - pob.vsp) / 0.7) : 0; risOgon(og[0], og[1], o.hod, t, MO * (1 + 0.45 * vs * vs), 1); }      // съел паутину - вспыхнул
     }
     return [[og[0], og[1], 1 - 0.85 * k, lerp(0.19, 0.30, pob ? clamp(pob.T / 0.8, 0, 1) : 0)], ...ogni.sort((a, b) => b[2] - a[2]).slice(0, 11)];
   };

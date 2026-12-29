@@ -849,7 +849,7 @@ export function upravlenie(G, svet=false) {
 export function sozdat(G,iz) {
   const zv=iz.zv, input=upravlenie(G), coarse=matchMedia('(pointer:coarse)').matches;
   const st={uroven:0,faza:'sklon',konec:false,oshibka:'',T:0};
-  let D, cx, cy, kraj, utopil=false, tilt=0, bryzgi=[], veter, vid, opyt, aktivno=true;
+  let D, cx, cy, kraj, utopil=false, pereletel=false, tilt=0, bryzgi=[], veter, vid, opyt, aktivno=true;
   const veterZvuk=zvukVetra(G.sound);
   let oporaX = .46, oporaY;
   const pod=(msg,sec=3.1)=>iz.podpis(msg,sec,vid.port ? 0.117:.079);
@@ -907,10 +907,11 @@ export function sozdat(G,iz) {
       iz.muz?.sob('oblomok');
       pod('Он тонет. Уходи с порывом.',2.2); utopil=true;
     } else if(im==='gibel') {
+      pereletel=D.o.x>PROLET[4].obl.x;
       iz.ubrat(); iskry(32); zv.smert();
     } else if(im==='povtor') {
       zv.rozhd(); iskry(15);
-      if(D.i) pod(D.i===3?'Отпусти в прыжке, внизу держи снова.':D.i===4?(utopil?'Обломок тонет. Уходи с первым порывом.':'Не долети дальше обломка.'):'Шагай в начале порыва.',2.6);
+      if(D.i) pod(D.i===3?'Отпусти в прыжке, внизу держи снова.':D.i===4?(utopil?'Обломок тонет. Уходи с первым порывом.':pereletel?'Тормози раньше.':'Тормози позже.'):'Шагай в начале порыва.',2.6);
       utopil=false;
     } else if(im==='spusk') {
       iz.ubrat(); iskry(22); zv.shum(3.4,420,120,.10,'bandpass',.7); zv.ton(98,147,1.6,.03);
@@ -939,12 +940,12 @@ export function sozdat(G,iz) {
       if(!D.i) {
         odin('glava',D.T>.21,'IV. Спуск по ветру',2.4);
         odin('shag',D.T>2.8 && o.x< -310,coarse?'Держи справа, чтобы идти.':'→  Иди вправо.',3);
-        odin('poryv',o.x>=-310,'Пепел взлетел? Шагай.',4);
+        odin('poryv',o.x>=-310,'Пепел взлетает - шагай сразу.',4);
       }
       if(D.i===1) odin('vstrecha',D.t>.12,'Пережди встречный ветер.',3.75);
-      if(D.i===2) odin('dva',D.t>.13,coarse?'Вторая струя — держи справа.':'Держи → для второй струи.',3.65);
+      if(D.i===2) odin('dva',D.t>.13,coarse?'Дождись порыва. В полёте держи справа.':'Дождись порыва. В полёте держи  →',4);
       if(D.i===3) odin('nyrok',D.na===3&&D.t>.5,'Шагни и отпусти. Внизу держи снова.',4.2);
-      if(D.i===4) odin('oblomok',D.t>.3,coarse?'Над обломком притормози - держи слева.':'Над обломком притормози.  ←',4);
+      if(D.i===4) odin('oblomok',D.t>.3,coarse?'Тормози перед обломком - держи слева.':'Тормози перед обломком.  ←',4);
       if(D.i===POSL) odin('krai',D.t>.18,'Последний край. Дальше несёт ветер.',2.6);
     }
   }

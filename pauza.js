@@ -63,7 +63,7 @@ export function sozdatPauzu(G, iz) {
       else if (!vstat()) return;
       e.preventDefault(); e.stopImmediatePropagation(); return;
     }
-    if (e.code === 'KeyF' && !e.ctrlKey && !e.metaKey) return;      // на весь экран - можно и на паузе
+    if (/^Key[FM]$/.test(e.code) && !e.ctrlKey && !e.metaKey) return;      // на весь экран и звук - можно и на паузе
     e.stopImmediatePropagation();
     if (!nasha && (e.ctrlKey || e.altKey || e.metaKey || e.target.closest?.('input,#snd,#grom'))) return;      // громкость и ♪ с клавиатуры работают как обычно
     if (/^(Escape|KeyP|Enter|NumpadEnter|Space|Arrow\w+|Page\w+|Home|End)$/.test(e.code)) e.preventDefault();

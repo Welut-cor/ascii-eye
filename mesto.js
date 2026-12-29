@@ -28,4 +28,8 @@ export function izZapisi(glavy, text) {
 // Хранилище бывает закрыто (частный режим) - тогда игра просто ничего не помнит
 export const prochest = (glavy) => { try { return izZapisi(glavy, localStorage.getItem(KLUCH)); } catch (e) { return null; } };
 export const zapisat = (glavy, uch, ogney) => { try { localStorage.setItem(KLUCH, vZapis(glavy, uch, ogney)); } catch (e) { /* пусто */ } };
+// Какие ложные концы уже видел: 0 - богатство, 1 - власть, 2 - уважение. Остаётся и после титров
+const KONCY = 'glaz.igra.koncy';
+export const koncy = () => { try { const z = JSON.parse(localStorage.getItem(KONCY)); return Array.isArray(z) ? [0, 1, 2].filter((i) => z.includes(i)) : []; } catch (e) { return []; } };
+export const zapisatKonec = (i) => { try { localStorage.setItem(KONCY, JSON.stringify([...new Set([...koncy(), i])])); } catch (e) { /* пусто */ } };
 export const steret = () => { try { localStorage.removeItem(KLUCH); } catch (e) { /* пусто */ } };

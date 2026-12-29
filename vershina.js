@@ -24,6 +24,7 @@ export const PLO = {
 export const vMir = (q, x, y) => { const z = q.f * q.kam / max(30, y - q.gor); return [(x - q.cx) / q.f * z, z]; };
 export const vKadr = (q, X, z) => [q.cx + q.f * X / z, q.gor + q.f * q.kam / z, q.zb / z];
 for (const q of Object.values(PLO)) q.md = q.dary.map(([x, y]) => vMir(q, x, y));
+export const PODSKAZKA = 4.6;      // сколько висит подсказка у выбора, с
 export const PODEM = 3.2, NALIT = 2.3;       // подъём; сколько отдавать пламя, чтобы выбрать
 // реплики: [фаза, миг, слова, сколько висят]
 export const RECH = [
@@ -101,12 +102,14 @@ export function nachaloV(faza = 'podem', tel = false) {
 }
 // экран повернули: огонёк остаётся у того же места площадки
 export function podEkran(D, tel) { if (D.tel === tel) return; const a = PLO[D.tel ? 'tel' : 'pk'], b = PLO[tel ? 'tel' : 'pk']; D.o.X *= b.rad / a.rad; D.o.z = b.zb + (D.o.z - a.zb) * b.rad / a.rad; D.o.vx = D.o.vz = 0; D.tel = tel; }
+// Блик гаснет во второй раз: слова злодея уже звучали, пустые места сцены проходят быстрее - 10 с вместо 14,8
+const bystree = (t) => (t < 1.2 ? 1.5 : t < 4.2 ? 1.1 : t < 7 ? 3.5 : t < 9.5 ? 1 : t < 11 ? 3 : 1.3);
 export const dlina = (D) => (D.faza === 'podem' ? PODEM : D.faza === 'kon' && D.k.kon ? D.k.kon : T[klyuch(D)]);
 const faza = (D, f) => { D.faza = f; D.T = 0; D.sob.push(f); };
 // napr: { x, z } - клавиши (-1..1) или { cel: [X, z] } - палец; pomosh здесь не нужен: погаснуть на вершине нельзя
 export function shagV(D, dt, napr) {
-  D.sob.length = 0; const q = PLO[D.tel ? 'tel' : 'pk'], t0 = D.T, o = D.o; D.T += dt;
-  const kl_ = klyuch(D); for (const [f, t] of RECH) if (f === kl_ && t0 < t && D.T >= t) D.sob.push('rech' + RECH.findIndex((r) => r[0] === f && r[1] === t));
+  D.sob.length = 0; const q = PLO[D.tel ? 'tel' : 'pk'], t0 = D.T, o = D.o; D.T += dt * (D.faza === 'zhel' && D.povtor ? bystree(D.T) : 1);
+  const kl_ = klyuch(D); for (const [f, t] of RECH) if (f === kl_ && t0 < t && D.T >= t && !(D.povtor && D.faza === 'zhel' && t > 4)) D.sob.push('rech' + RECH.findIndex((r) => r[0] === f && r[1] === t));
   // ходить можно, как только увидел дорогу; когда желание названо - стоит и слушает
   let ux = 0, uz = 0;
   if (['vid', 'zlo', 'dary', 'vybor'].includes(D.faza) && napr) {
@@ -120,6 +123,8 @@ export function shagV(D, dt, napr) {
   // дары: в сам дар не войти, рядом - можно отдать пламя
   let dar = -1; if (['dary', 'vybor', 'isp', 'zhel'].includes(D.faza)) q.md.forEach(([X, z], i) => { const dx = o.X - X, dz = o.z - z, l = hypot(dx, dz) || .01, st = q.rad * .52; if (l < st) { o.X = X + dx / l * st; o.z = z + dz / l * st; } if (l < q.rad) dar = i; });
   if (D.faza === 'vybor') {
+    // стоял у дара ещё до того, как открылся выбор: не считается, пока не отойдёт или пока не погаснет подсказка
+    if (!t0) D.ranee = dar; if (dar !== D.ranee || D.T > PODSKAZKA) D.ranee = -1; if (D.ranee >= 0) dar = -1;
     if (dar !== D.dar) { D.dar = dar; if (dar >= 0) D.sob.push('ryadom' + dar); else D.sob.push('otoshel'); }
     const stoit = dar >= 0 && hypot(o.vx, o.vz) < q.skor * .35; D.nal = cl(D.nal + (stoit ? dt / NALIT : -dt * 1.6)); if (dar < 0 && D.nal > .4) D.nal = .4;
     if (D.nal >= 1) { D.vybor = dar; D.nal = 0; faza(D, dar === 3 ? 'isp' : 'zhel'); return; }
@@ -129,7 +134,7 @@ export function shagV(D, dt, napr) {
     for (const [t, s] of [[T.gasnet, 'gasnet'], [T.rasZ, 'rassyp']]) if (t0 < t && D.T >= t) D.sob.push(s);
   } else if (D.faza === 'polet') { if (t0 < T.doletel && D.T >= T.doletel) D.sob.push('nota'); }
   const dl = dlina(D);
-  if (dl && D.T >= dl) { const f = SLED[D.faza]; if (D.faza === 'zhel') { D.k = konecN(); o.X = 0; o.z = q.zb; o.vx = o.vz = 0; } if (D.faza === 'kon') { o.X = 0; o.z = q.zb; o.vx = o.vz = 0; D.dar = -1; D.byl = D.vybor; D.vybor = -1; } faza(D, f); }
+  if (dl && D.T >= dl) { const f = SLED[D.faza]; if (D.faza === 'zhel') { D.k = konecN(); o.X = 0; o.z = q.zb; o.vx = o.vz = 0; } if (D.faza === 'kon') { o.X = 0; o.z = q.zb; o.vx = o.vz = 0; D.dar = -1; D.byl = D.vybor; D.vybor = -1; D.povtor = true; } faza(D, f); }
 }
 
 // =====================================================================
@@ -337,7 +342,7 @@ export function sozdat(G, iz) {
   const gora = (x) => M.k0.Y + M.k0.A * abs(x / M.W * 2 - 1) ** 1.25 + 16 * sin(x * .013) + 9 * sin(x * .041 + 1);      // золотая гора
   function naUroven(n) {
     D = nachaloV(MESTO[n] || 'podem', mera()); hint = {}; chast = []; tryas = vsp = zev = 0; tma = 0; if (n > 6) D.vybor = n - 7; else if (n >= 4) { const q = PLO[e_]; D.vybor = D.dar = 3; D.o.X = q.md[3][0] - q.rad * .7; D.o.z = q.md[3][1] - .1; }
-    Object.assign(st, { uroven: n, konec: false, T: 0, faza: D.faza }); iz.ubrat(); if (n) blur(); srazu3 = n === 3;
+    Object.assign(st, { uroven: n, konec: false, T: 0, faza: D.faza }); iz.ubrat(); if (n) blur(); srazu3 = n === 3; D.povtor = !!iz.koncy?.().length;
   }
 
   // --- звуки: простые тоны, пока для вершины нет записей. Последняя нота мелодии Блика (ля) звучит здесь впервые за игру

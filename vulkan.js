@@ -236,15 +236,19 @@ export function shagV(D, dt, vvod, N, bessmert) {
   if (o.na < 0) o.vy += (lerp(-N.vkPad, N.vkPod, s) - o.vy) * (1 - Math.exp(-dt / 0.20));
   o.x += o.vx * dt; if (o.na < 0) o.y += o.vy * dt;
   // --- уступы: сверху можно сесть, снизу - потолок, с конца - стенка
+  let potolok = false;
   if (o.na < 0) for (let i = 0; i < TR.ust.length; i++) {
     const u = TR.ust[i]; if (Math.abs(u[1] - o.y) > 0.3) continue;
     const sd = storona(u), l = (o.x - u[0]) * sd; if (l <= -R_OG) continue;
     const top = u[1], bot = top - tolsh(u, Math.max(l, 0)), dUp = top + R_OG - o.y, dDn = o.y + R_OG - bot, dSd = l + R_OG;
     if (dUp <= 0 || dDn <= 0) continue;
     if (dUp < dDn && dUp <= dSd + 0.004 && o.vy <= 0.05) { o.y = top + R_OG; o.vy = 0; o.na = i; }
-    else if (dDn <= dSd) { o.y = bot - R_OG; o.vy = Math.min(o.vy, 0); }
+    else if (dDn <= dSd) { o.y = bot - R_OG; o.vy = Math.min(o.vy, 0); potolok = true; }
     else { o.x = u[0] - sd * R_OG; o.vx = 0; }
   }
+  // держит клавишу и висит под полкой: жар вынес бы его сам
+  const up = o.upor || 0; o.upor = potolok && upr ? up + dt : Math.max(0, up - 2 * dt);
+  if (up < 0.35 && o.upor >= 0.35) D.sob.push(['upor', o.x, o.y]);
   // --- стены
   const w = stena(o.y, o.x < 0 ? -1 : 1) - R_OG - 0.02;
   if (Math.abs(o.x) > w) { o.x = Math.sign(o.x) * w; o.vx = 0; }
@@ -679,6 +683,7 @@ export function sozdat(G, iz) {
       else if (im === 'lava') { pod('Лава поднимается.', 3); zv.ton(42, 60, 1.6, 0.30, 'sawtooth'); zv.shum(1.6, 90, 240, 0.16); tryas = Math.max(tryas, 0.008); }
       else if (im === 'gibel') { st.gibelej++; zv.smert(); bryzgi(x, y + 0.01, 38, 1.05, 0.9); tryas = Math.max(tryas, 0.010); }
       else if (im === 'kamen') { for (let i = 0; i < 3; i++) setTimeout(() => { if (akt) zv.tresk(1); }, i * 130); odin('kam', 'Сверху сыплется - сейчас упадёт камень.', 3.2); }
+      else if (im === 'upor') odin('upor', 'Отпусти - жар вынесет.', 2.6);
       else if (im === 'sbit') { iz.muz?.sob('sbit'); zv.shum(0.3, 1800, 200, 0.30); zv.ton(160, 60, 0.25, 0.30); tryas = Math.max(tryas, 0.012); bryzgi(x, y, 10, 0.5, 0.4); }
       else if (im === 'vsplesk') { zv.shum(0.4, 900, 150, 0.16); zv.ton(90, 45, 0.3, 0.18); bryzgi(x, y + 0.01, 18, 0.9); }
       else if (im === 'kroshka') { zv.shum(0.2, 2200, 600, 0.14); bryzgi(x, y, 8, 0.4, 0.4); }
