@@ -33,7 +33,8 @@ export const vershina = {
       if (im === 'rassyp') return zvuk('zubec', { gr: 1.4 });
       if (im === 'drozh') { zvuk('kamen', { gr: 0.9, cherez: 0.5, pan: -0.5 }); zvuk('kamen', { gr: 1, n: 1, cherez: 1.4, pan: 0.6 }); zvuk('kamen', { gr: 1.2, n: 2, cherez: 2.3, pan: -0.3 }); return zvuk('prolom', { gr: 1.1 }); }
       if (im === 'polet') { zvuk('kamen', { gr: 1, n: 3, cherez: 0.8, pan: 0.6 }); zvuk('kamen', { gr: 0.8, n: 4, cherez: 2.1, pan: -0.6 }); return zvuk('prolom', { gr: 1.3 }); }
-      if (im === 'isp' || im === 'zhel') return zvuk('snova', { gr: 1.4 });
+      // ложное желание: слышен сам дар - монеты, корона или огни
+      if (im === 'isp' || im === 'zhel') { const [n, gr] = im === 'zhel' ? [['sypletsya', 0.9], ['uVlast', 1.2], ['uOgni', 0.9]][D.vybor] : []; if (n) zvuk(n, { gr, cherez: 0.8 }); return zvuk('snova', { gr: 1.4 }); }
       // Блик закрыл глаза; гаснет он через 2,1 с, цепи падают через 2,4 (blik в vershina.js)
       if (im === 'gasnet') { zvuk('cep', { gr: 0.5, n: 1, cherez: 2.4, pan: 0.5 }); zvuk('cep', { gr: 0.4, n: 2, cherez: 2.5, pan: 0.5 }); return zvuk('pogas', { gr: 0.8, cherez: 2.1, pan: 0.5 }); }
       const gremit = (n_, shag_, gr) => { for (let i = 0; i < n_; i++) zvuk(i % 3 ? 'kamen' : 'plita', { gr: gr * (1 - 0.5 * i / n_), n: i % 5, cherez: 0.15 + shag_ * i, pan: 0.6 * (-1) ** i }); };
