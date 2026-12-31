@@ -11,14 +11,15 @@ const mix = (x,y,k) => x+(y-x)*k;
 function ss(a,b,x) { const t=clamp((x-a)/(b-a)); return t*t*(3-2*t); }
 const sled = (x,y,dt,k) => mix(x,y,1-exp(-dt*k));
 
-// Картины снизу вверх: ширина и высота полотна, f - файл media/lestnica-<f>.png, ton - снимок (яркость), иначе рисунок (поле расстояний до линии).
-// Файлы и размеры делает _igra/lestnica/kartiny.py. Нет файла - рама пустая, игра идёт дальше.
+// Картины снизу вверх: ширина и высота полотна; ton - снимок (яркость и порядок появления точек), остальные рисует zhivye.js, холст за холстом.
+// Издалека видно только начало картины; огонёк остановился, камера подошла - она оживает. Нет данных - рама пустая, игра идёт дальше.
 // Число рам меняется здесь же (до 12): длина лестницы считается сама. Ширина — до 460, высота — до 480.
 export const KARTINY = [
-  { w: 460, h: 412, f: 1 }, { w: 455, h: 480, f: 2 }, { w: 460, h: 399, f: 3 }, { w: 460, h: 369, f: 4 },
-  { w: 460, h: 355, f: 5 }, { w: 460, h: 319, f: 6 }, { w: 391, h: 480, f: 7, ton: true },
+  { w: 460, h: 430 }, { w: 460, h: 430 }, { w: 460, h: 480 }, { w: 460, h: 440 },
+  { w: 460, h: 470 }, { w: 460, h: 470 }, { w: 391, h: 480, ton: true },
 ];
-const TOCH=768, DAL=16;                          // сторона файла картины; столько единиц игры в полной яркости поля расстояний (kartiny.py)
+const TOCH=768;                                 // сторона холста картины (zhivye.js) и файла снимка
+const CHASTO=1/62, REDKO=1/31;                  // как часто перерисовывать ближнюю картину: вплотную и на ходу
 const MAXR=12, PERV=420, SHAG_K=640;            // первая картина и расстояние между ними
 const STUP=60, VYS=18, NAKLON=VYS/STUP;         // проступь и высота ступени
 const NIZ_RAMY=165, BAGET=34;                   // просвет от ступеней до рамы, ширина багета
@@ -42,7 +43,7 @@ export function opora(x) {
 
 export function nachalo(n=0) {
   const x=[NACHALO,RAMY[floor(RAMY.length/2)].x-190,DLINA-90][n]??NACHALO;
-  return {T:0,o:{x,y:opora(x),vx:0,vy:0},svet:RAMY.map(()=>0),kart:RAMY.filter((r)=>r.x<x).length-1,stup:floor(x/STUP),sob:[],naverhu:false};
+  return {T:0,o:{x,y:opora(x),vx:0,vy:0},svet:RAMY.map(()=>0),zhizn:RAMY.map(()=>0),kart:RAMY.filter((r)=>r.x<x).length-1,stup:floor(x/STUP),sob:[],naverhu:false};
 }
 function shag(D,dt,dir) {
   const o=D.o;
@@ -70,9 +71,9 @@ const FS=`#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2DArray;
-uniform sampler2DArray uPol;
+uniform sampler2DArray uPol;   // рисунок: яркость, цвет (0 - обычный, 0,5 - золото, 1 - красный), свечение - умножены на четвёртое: есть ли точка; снимок: тон и когда точка появляется
 uniform float uKart[${MAXR}];   // картина проявлена: больше нуля - рисунок, меньше - снимок, ноль - пустая рама
-uniform vec4 uCam, uRama[${MAXR}], uTime;   // uTime: время, проявление
+uniform vec4 uCam, uRama[${MAXR}], uTime;   // uTime: время, проявление лестницы, проявление снимка
 uniform float uSvet[${MAXR}];
 uniform vec2 uGrid;
 uniform int uRam, uNI;
@@ -82,8 +83,7 @@ layout(location=0) out uvec4 oP;
 const float DL=${DLINA.toFixed(1)}, ST=${STUP.toFixed(1)}, VS=${VYS.toFixed(1)}, KOL=${KOL.toFixed(1)};
 const float BAG=${BAGET.toFixed(1)}, POTOLOK=905.;
 float hash(vec2 p){return tochkaIskry(p);}
-float setka2(vec2 a){a=floor(a);return fract(a.x*.5+a.y*a.y*.75);}
-float setka4(vec2 a){return setka2(a*.5)*.25+setka2(a)+.03125;}   // ровная сетка порогов: снимок в ней чище, чем в случайных точках
+float porog(vec2 a){return fract(52.9829189*fract(.06711056*a.x+.00583715*a.y));}   // ровные пороги без видимой решётки
 float vn(vec2 p){
   vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(hash(i+91.),hash(i+vec2(92.,91.)),f.x),mix(hash(i+vec2(91.,92.)),hash(i+92.),f.x),f.y);
@@ -179,11 +179,20 @@ void main(){
           if(kk!=0.){
             vec2 uv=q/(2.*R.zw)+.5; l*=1.-.9*abs(kk);
             if(kk>0.){
-              // Линия всегда толщиной в одну точку, на любом экране.
-              if(textureLod(uPol,vec3(uv,float(nr)),0.).r*${DAL.toFixed(1)}<.6*aa&&h<kk){det=1.;dL=.2+.8*sv;dB=.5-.38*sv;dH=.34*sv;}
+              // Линия всегда толщиной в точку: холст рисуется под нынешний размер точки.
+              vec4 v=textureLod(uPol,vec3(uv,float(nr)),0.);
+              if(v.a>.5&&h<kk){
+                v.rgb/=v.a; det=1.; dL=(.2+.8*sv)*v.r; dB=mix(.12,.86,smoothstep(.55,1.,v.g));
+                dH=(v.g<.5?mix(.34,.95,v.g*2.):mix(.95,.14,(v.g-.5)*2.))*sv; glow=.6*v.b*sv;
+              }
             } else {
-              float v=textureLod(uPol,vec3(uv,float(nr)),max(0.,log2(aa*${TOCH.toFixed(1)}/(2.*R.z)))).r;
-              if(pow(v,1.5)>setka4(gp)&&h<-kk){det=1.;dL=(.2+.8*sv)*(.4+.6*v);dB=.55-.35*sv;dH=.4*sv;}
+              vec2 e=.25*uCam.zw/(2.*R.zw); float w=float(nr);
+              float v=.25*(textureLod(uPol,vec3(uv-e,w),0.).r+textureLod(uPol,vec3(uv+e,w),0.).r+textureLod(uPol,vec3(uv+vec2(e.x,-e.y),w),0.).r+textureLod(uPol,vec3(uv+vec2(-e.x,e.y),w),0.).r);
+              float kg=textureLod(uPol,vec3(uv,w),0.).g, pr=uTime.z*1.04;
+              if(kg<=pr&&v>.02+.96*porog(gp)&&h<-kk){
+                float kraj=smoothstep(.05,0.,pr-kg)*step(.01,kg)*step(uTime.z,.999);   // только что появившиеся точки золотые
+                det=1.; dL=(.2+.8*sv)*(.34+.72*v); dB=.12; dH=mix(.38,1.,kraj)*sv; glow=.5*kraj*sv;
+              }
             }
           }
         } else {
@@ -240,39 +249,49 @@ void main(){
   oP=uvec4(clamp(a0,0.,1.)*255.+.5)|(uvec4(clamp(a1,0.,1.)*255.+.5)<<8u);
 }`;
 
-// Точки картин: по одному файлу за раз, на видеокарту - по одной за кадр, чтобы игра не замирала.
-const POLOTNA=[]; let chitaem=null;
+// Данные картин и рисование (zhivye.js) грузятся заранее, отдельно от главы: не пришли - рамы пустые.
+let Z=null, DAN=null, FOTO=null, KIST=null, chitaem=null;
 async function chitat() {
-  const k=document.createElement('canvas'); k.width=k.height=TOCH;
-  const q=k.getContext('2d',{willReadFrequently:true});
-  for(const [i,o] of KARTINY.slice(0,MAXR).entries()) {
-    if(!o.f)continue;
-    for(let raz=0;raz<3&&!POLOTNA[i];raz++) try {
-      const im=new Image(); im.src=new URL(`./media/lestnica-${o.f}.png${raz?'?retry='+raz:''}`,import.meta.url); await im.decode();
-      q.drawImage(im,0,0,TOCH,TOCH);
-      const A=q.getImageData(0,0,TOCH,TOCH).data, v=new Uint8Array(TOCH*TOCH);
-      for(let j=0;j<v.length;j++)v[j]=A[4*j];
-      POLOTNA[i]=v;
-    } catch(e) { await new Promise((f)=>setTimeout(f,600)); }
-  }
+  for(let raz=0;raz<3&&!DAN;raz++) try {
+    Z||=await import(raz?'./zhivye.js?retry='+raz:'./zhivye.js');
+    const q=await Z.zagruzit(); if(!q)return;
+    KIST=new Z.Kist(); FOTO=q.foto; DAN=q.dan;
+  } catch(e) { await new Promise((f)=>setTimeout(f,600)); }
 }
-function polotna(gl,S) {
+// Холсты картин на видеокарту - не больше одного за кадр. Ближняя (zhiv) живёт, остальные стоят, какими их оставили.
+function polotna(gl,S,D,n,tch,zhiv,vidno) {
   gl.activeTexture(gl.TEXTURE11);
   if(!S.pol) {
     S.pol=gl.createTexture(); S.est=[];
     gl.bindTexture(gl.TEXTURE_2D_ARRAY,S.pol);
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY,6,gl.R8,TOCH,TOCH,RAMY.length);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY,1,gl.RGBA8,TOCH,TOCH,RAMY.length);
+    for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D_ARRAY,k,v);
   } else gl.bindTexture(gl.TEXTURE_2D_ARRAY,S.pol);
-  const i=RAMY.findIndex((r,j)=>POLOTNA[j]&&!S.est[j]);
-  if(i>=0) {
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false); gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
-    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,i,TOCH,TOCH,1,gl.RED,gl.UNSIGNED_BYTE,POLOTNA[i]);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);
-    gl.generateMipmap(gl.TEXTURE_2D_ARRAY); S.est[i]=true;
+  if(S.D!==D){S.D=D;S.est=S.est.map((e,i)=>KARTINY[i].ton?e:0);S.kogda=S.pred=-9;S.zhdet=-1;}   // глава началась заново
+  // На быстром экране холст рисуется в одном кадре, а на видеокарту уходит в следующем: кадр остаётся коротким.
+  const bystro=D.T-S.pred<.011; S.pred=D.T;
+  const otpravit=(i)=>{
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,i,TOCH,TOCH,1,gl.RGBA,gl.UNSIGNED_BYTE,KIST.c);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false); S.est[i]=S.tch; S.zhdet=-1;
+  };
+  if(S.zhdet>=0) otpravit(S.zhdet);
+  else if(DAN) {
+    const nado=(i)=>KARTINY[i].ton?!S.est[i]:!S.est[i]||abs(S.est[i]-tch)>.12*tch;   // S.est - под какой размер точки нарисована
+    let i=zhiv&&!KARTINY[n].ton&&D.T-S.kogda>=(zhiv>1?CHASTO:REDKO)?n:-1;
+    if(i<0)for(let j=0;j<RAMY.length;j++)if(nado(j)&&(vidno(j)||KARTINY[j].ton)&&(i<0||abs(j-n)<abs(i-n)))i=j;
+    if(i>=0) {
+      const k=KARTINY[i];
+      if(i===n)S.kogda=D.T;
+      if(k.ton) {
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE);
+        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,i,TOCH,TOCH,1,gl.RGBA,gl.UNSIGNED_BYTE,FOTO);
+        gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.BROWSER_DEFAULT_WEBGL); S.est[i]=tch;
+      } else {
+        Z.kadr(KIST,DAN,i,k.w,k.h,D.zhizn[i],D.T,tch);
+        S.tch=tch; if(bystro)S.zhdet=i; else otpravit(i);
+      }
+    }
   }
   gl.activeTexture(gl.TEXTURE0);
 }
@@ -339,6 +358,7 @@ export function sozdat(G,iz) {
     tilt=sled(tilt,-D.o.vx/285,dt,7);
     shagIskr(dt);
     kamera(dt);
+    if(bliz>.25&&stoit>0)D.zhizn[ukart]+=dt;   // камера подошла - картина оживает; ушёл - замирает, дорисованное остаётся
     for(const im of D.sob) {
       const est=iz.muz?.sob(im);   // играет орган: шаги тише, у картины вместо тона - новый аккорд (muzyka-lestnica.js)
       if(im==='stupen')zv.ton(178,81,.13,est?.016:.04);
@@ -346,7 +366,7 @@ export function sozdat(G,iz) {
       else if(im==='verh')iz.ubrat();
     }
     odin('v',D.T>.4,'VI. Лестница',2.2);
-    odin('bliz',D.kart>=0&&D.o.x<RAMY[1].x,'Остановись у картины - она станет ближе.',3.4);
+    odin('bliz',D.kart>=0&&D.o.x<RAMY[1].x,'Остановись у картины - она оживёт.',3.4);
     odin('pravo',D.T>3&&D.o.x<60,touch?'Держи справа, чтобы подниматься.':'→  Поднимайся.',3.);
   }
   function draw(gl,I) {
@@ -360,9 +380,10 @@ export function sozdat(G,iz) {
     S.razmer(I.cols,I.rows);
     gl.useProgram(S.p);
     gl.uniform4f(u.uCam,cx-nx*.5*dx,cy-ny*.5*dy,dx,dy);gl.uniform2f(u.uGrid,nx,ny);
-    gl.uniform4f(u.uTime,D.T,uhod?1.1*(1-uhod/1.2):D.T,0,0);
+    gl.uniform4f(u.uTime,D.T,uhod?1.1*(1-uhod/1.2):D.T,Z?.proyav(D.zhizn[RAMY.length-1])??0,0);
     svet.set(D.svet);
-    polotna(gl,S);gl.useProgram(S.p);gl.uniform1i(u.uPol,11);
+    const pol=I.VW/(2*K)+300;
+    polotna(gl,S,D,ukart,max(dx,dy),bliz>0?2:D.svet[ukart]>.02&&!D.naverhu?1:0,(j)=>abs(RAMY[j].x-cx)<pol);gl.useProgram(S.p);gl.uniform1i(u.uPol,11);
     RAMY.forEach((r,i)=>{if(S.est[i])kart[i]=min(1,abs(kart[i])+.03)*(KARTINY[i].ton?-1:1);});gl.uniform1fv(u['uKart[0]'],kart);
     gl.uniform4fv(u['uRama[0]'],ram);gl.uniform1fv(u['uSvet[0]'],svet);gl.uniform1i(u.uRam,RAMY.length);
     iskry.forEach((k,i)=>IA.set([k.x,k.y,max(0,1-k.t/k.T)*k.ya,0],4*i));
