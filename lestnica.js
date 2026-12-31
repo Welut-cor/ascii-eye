@@ -11,12 +11,14 @@ const mix = (x,y,k) => x+(y-x)*k;
 function ss(a,b,x) { const t=clamp((x-a)/(b-a)); return t*t*(3-2*t); }
 const sled = (x,y,dt,k) => mix(x,y,1-exp(-dt*k));
 
-// Картины снизу вверх: ширина и высота полотна. Пока это пустые рамы.
+// Картины снизу вверх: ширина и высота полотна, f - файл media/lestnica-<f>.png, ton - снимок (яркость), иначе рисунок (поле расстояний до линии).
+// Файлы и размеры делает _igra/lestnica/kartiny.py. Нет файла - рама пустая, игра идёт дальше.
 // Число рам меняется здесь же (до 12): длина лестницы считается сама. Ширина — до 460, высота — до 480.
 export const KARTINY = [
-  { w: 350, h: 450 }, { w: 450, h: 330 }, { w: 350, h: 450 }, { w: 390, h: 390 },
-  { w: 450, h: 330 }, { w: 350, h: 450 }, { w: 450, h: 400 },
+  { w: 460, h: 412, f: 1 }, { w: 455, h: 480, f: 2 }, { w: 460, h: 399, f: 3 }, { w: 460, h: 369, f: 4 },
+  { w: 460, h: 355, f: 5 }, { w: 460, h: 319, f: 6 }, { w: 391, h: 480, f: 7, ton: true },
 ];
+const TOCH=768, DAL=16;                          // сторона файла картины; столько единиц игры в полной яркости поля расстояний (kartiny.py)
 const MAXR=12, PERV=420, SHAG_K=640;            // первая картина и расстояние между ними
 const STUP=60, VYS=18, NAKLON=VYS/STUP;         // проступь и высота ступени
 const NIZ_RAMY=165, BAGET=34;                   // просвет от ступеней до рамы, ширина багета
@@ -67,6 +69,9 @@ export function shagLestnicy(D,dt,dir) {
 const FS=`#version 300 es
 precision highp float;
 precision highp int;
+precision highp sampler2DArray;
+uniform sampler2DArray uPol;
+uniform float uKart[${MAXR}];   // картина проявлена: больше нуля - рисунок, меньше - снимок, ноль - пустая рама
 uniform vec4 uCam, uRama[${MAXR}], uTime;   // uTime: время, проявление
 uniform float uSvet[${MAXR}];
 uniform vec2 uGrid;
@@ -77,6 +82,8 @@ layout(location=0) out uvec4 oP;
 const float DL=${DLINA.toFixed(1)}, ST=${STUP.toFixed(1)}, VS=${VYS.toFixed(1)}, KOL=${KOL.toFixed(1)};
 const float BAG=${BAGET.toFixed(1)}, POTOLOK=905.;
 float hash(vec2 p){return tochkaIskry(p);}
+float setka2(vec2 a){a=floor(a);return fract(a.x*.5+a.y*a.y*.75);}
+float setka4(vec2 a){return setka2(a*.5)*.25+setka2(a)+.03125;}   // ровная сетка порогов: снимок в ней чище, чем в случайных точках
 float vn(vec2 p){
   vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(hash(i+91.),hash(i+vec2(92.,91.)),f.x),mix(hash(i+vec2(91.,92.)),hash(i+92.),f.x),f.y);
@@ -149,7 +156,7 @@ void main(){
           l=.05+.3*luch; bcol=.42; heat=0.; glow=.12*luch;
         }
       }
-      // Рама: багет, розетки по углам, шнур и гвоздь. Полотно пустое.
+      // Рама: багет, розетки по углам, шнур и гвоздь.
       vec2 q=p-R.xy; float ps=.2+.8*sv, dk=korob(q,R.zw), db=max(abs(q.x)-R.z,abs(q.y)-R.w);
       vec2 g=vec2(q.x,q.y+R.w+BAG);
       if(g.y<0.&&g.y>-62.){
@@ -163,11 +170,22 @@ void main(){
       if(db<BAG){
         det=0.;
         if(db<0.){
-          // Пустое полотно: переплетение холста и слабый отсвет.
+          // Полотно: переплетение холста и слабый отсвет, поверх - картина.
           float tkan=.5+.25*sin(p.x*.52)+.25*sin(p.y*.52);
           float blik=exp(-pow((q.x*.8+q.y*.6+30.)/150.,2.));
           l=.006+sv*(.035+.055*tkan+.07*blik)*(.7+.6*ka); bcol=.62; heat=.12*sv;
           if(db>-13.)l*=.15;
+          float kk=uKart[nr];
+          if(kk!=0.){
+            vec2 uv=q/(2.*R.zw)+.5; l*=1.-.9*abs(kk);
+            if(kk>0.){
+              // Линия всегда толщиной в одну точку, на любом экране.
+              if(textureLod(uPol,vec3(uv,float(nr)),0.).r*${DAL.toFixed(1)}<.6*aa&&h<kk){det=1.;dL=.2+.8*sv;dB=.5-.38*sv;dH=.34*sv;}
+            } else {
+              float v=textureLod(uPol,vec3(uv,float(nr)),max(0.,log2(aa*${TOCH.toFixed(1)}/(2.*R.z)))).r;
+              if(pow(v,1.5)>setka4(gp)&&h<-kk){det=1.;dL=(.2+.8*sv)*(.4+.6*v);dB=.55-.35*sv;dH=.4*sv;}
+            }
+          }
         } else {
           float u=db/BAG, vdol=abs(q.x)-R.z>abs(q.y)-R.w?q.y:q.x;
           float rez=.5+.5*cos(vdol*.285+(u-.5)*3.6*sign(vdol));
@@ -222,10 +240,48 @@ void main(){
   oP=uvec4(clamp(a0,0.,1.)*255.+.5)|(uvec4(clamp(a1,0.,1.)*255.+.5)<<8u);
 }`;
 
+// Точки картин: по одному файлу за раз, на видеокарту - по одной за кадр, чтобы игра не замирала.
+const POLOTNA=[]; let chitaem=null;
+async function chitat() {
+  const k=document.createElement('canvas'); k.width=k.height=TOCH;
+  const q=k.getContext('2d',{willReadFrequently:true});
+  for(const [i,o] of KARTINY.slice(0,MAXR).entries()) {
+    if(!o.f)continue;
+    for(let raz=0;raz<3&&!POLOTNA[i];raz++) try {
+      const im=new Image(); im.src=new URL(`./media/lestnica-${o.f}.png${raz?'?retry='+raz:''}`,import.meta.url); await im.decode();
+      q.drawImage(im,0,0,TOCH,TOCH);
+      const A=q.getImageData(0,0,TOCH,TOCH).data, v=new Uint8Array(TOCH*TOCH);
+      for(let j=0;j<v.length;j++)v[j]=A[4*j];
+      POLOTNA[i]=v;
+    } catch(e) { await new Promise((f)=>setTimeout(f,600)); }
+  }
+}
+function polotna(gl,S) {
+  gl.activeTexture(gl.TEXTURE11);
+  if(!S.pol) {
+    S.pol=gl.createTexture(); S.est=[];
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY,S.pol);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY,6,gl.R8,TOCH,TOCH,RAMY.length);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  } else gl.bindTexture(gl.TEXTURE_2D_ARRAY,S.pol);
+  const i=RAMY.findIndex((r,j)=>POLOTNA[j]&&!S.est[j]);
+  if(i>=0) {
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false); gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,i,TOCH,TOCH,1,gl.RED,gl.UNSIGNED_BYTE,POLOTNA[i]);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY); S.est[i]=true;
+  }
+  gl.activeTexture(gl.TEXTURE0);
+}
+
 let sb;
 export function progret(gl) {
+  chitaem||=chitat();
   if(!sb||sb.gl!==gl) {
-    sb=sloi(gl,FS,['uCam','uGrid','uTime','uRama[0]','uSvet[0]','uRam','uIskra','uSvetIskry','uIsk[0]','uNI']);
+    sb=sloi(gl,FS,['uPol','uKart[0]','uCam','uGrid','uTime','uRama[0]','uSvet[0]','uRam','uIskra','uSvetIskry','uIsk[0]','uNI']);
     gl.canvas.addEventListener('webglcontextrestored',()=>{sb=null;},{once:true});
   }
   return sb;
@@ -236,18 +292,26 @@ export function sozdat(G,iz) {
   const st={uroven:0,konec:false,T:0,faza:'pod'};
   const ram=new Float32Array(4*MAXR), svet=new Float32Array(MAXR), IA=new Float32Array(4*NI);
   RAMY.forEach((r,i)=>ram.set([r.x,r.y,r.hw,r.hh],4*i));
+  const kart=new Float32Array(MAXR);
+  let stoit=0, bliz=0, ukart=0;   // сколько огонёк стоит у картины, насколько камера подошла к ней
   let D, vid, cx, cy, tilt=0, vpered=1, aktivno=true, uhod=0, hint, iskry=[], iskraT=0;
   const pod=(msg,sec=3.1)=>iz.podpis(msg,sec,vid.port?.125:.08);
   const odin=(k,cond,msg,sec)=>{if(cond&&!hint[k]){hint[k]=true;pod(msg,sec);}};
   function kamera(dt,srazu=false) {
     const {VW,VH}=G.view(), port=VW<VH*.8, o=D.o;
-    const K=port?min(VH/1180,VW/600):VH/1000;
+    let K=port?min(VH/1180,VW/600):VH/1000;
     // У картины камера подтягивается к её середине и держит раму в кадре целиком.
     let dx=0, ves=0;
-    for(const r of RAMY){const v=1-ss(110,330,abs(o.x-r.x));if(v>ves){ves=v;dx=r.x-o.x;}}
+    for(const r of RAMY){const v=1-ss(110,330,abs(o.x-r.x));if(v>ves){ves=v;dx=r.x-o.x;if(!bliz)ukart=RAMY.indexOf(r);}}
     vpered=sled(vpered,o.vx<-20?-1:o.vx>20?1:vpered,dt,1.6);
-    const x=o.x+mix(70*vpered,dx*.72,ves);
-    const y=liniya(o.x+.6*dx*ves)-(port?300:345);
+    // Остановился у картины - камера подходит вплотную, чтобы можно было прочесть подписи; побежал - отходит.
+    const R=RAMY[ukart], ryadom=abs(o.x-R.x)<R.hw+40&&D.svet[ukart]>.3;
+    stoit=ryadom&&abs(o.vx)<14&&!D.naverhu?stoit+dt:0;
+    bliz=srazu?0:sled(bliz,stoit>.35?1:0,dt,stoit>.35?1.9:3.6); if(bliz<.004&&!stoit)bliz=0;
+    const kb=ss(0,1,bliz), pole=port?6:BAGET*2+26;
+    K=mix(K,max(K,min(VH/(2*R.hh+pole+(port?0:44)),VW/(2*R.hw+pole))),kb);
+    const x=mix(o.x+mix(70*vpered,dx*.72,ves),R.x,kb);
+    const y=mix(liniya(o.x+.6*dx*ves)-(port?300:345),R.y,kb);
     cx=srazu?x:sled(cx,x,dt,3.4); cy=srazu?y:sled(cy,y,dt,3.4);
     vid={K,cx,cy,port,scale:port?1.15:1};
   }
@@ -282,6 +346,7 @@ export function sozdat(G,iz) {
       else if(im==='verh')iz.ubrat();
     }
     odin('v',D.T>.4,'VI. Лестница',2.2);
+    odin('bliz',D.kart>=0&&D.o.x<RAMY[1].x,'Остановись у картины - она станет ближе.',3.4);
     odin('pravo',D.T>3&&D.o.x<60,touch?'Держи справа, чтобы подниматься.':'→  Поднимайся.',3.);
   }
   function draw(gl,I) {
@@ -297,6 +362,8 @@ export function sozdat(G,iz) {
     gl.uniform4f(u.uCam,cx-nx*.5*dx,cy-ny*.5*dy,dx,dy);gl.uniform2f(u.uGrid,nx,ny);
     gl.uniform4f(u.uTime,D.T,uhod?1.1*(1-uhod/1.2):D.T,0,0);
     svet.set(D.svet);
+    polotna(gl,S);gl.useProgram(S.p);gl.uniform1i(u.uPol,11);
+    RAMY.forEach((r,i)=>{if(S.est[i])kart[i]=min(1,abs(kart[i])+.03)*(KARTINY[i].ton?-1:1);});gl.uniform1fv(u['uKart[0]'],kart);
     gl.uniform4fv(u['uRama[0]'],ram);gl.uniform1fv(u['uSvet[0]'],svet);gl.uniform1i(u.uRam,RAMY.length);
     iskry.forEach((k,i)=>IA.set([k.x,k.y,max(0,1-k.t/k.T)*k.ya,0],4*i));
     gl.uniform4fv(u['uIsk[0]'],IA);gl.uniform1i(u.uNI,iskry.length);
