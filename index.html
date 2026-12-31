@@ -130,7 +130,9 @@ function zagruzka(srazu = false) {
   };
 }
 const zhdatModul = p => p.finally(zagruzka());
-const vhodIgry = (qs.has('igra') || qs.has('dev')) && !/^#s=/.test(location.hash) && !qs.has('lite');
+// игра открывается только из события, по личной ссылке; ?igra и ?dev - для работы над игрой, только на этом компьютере
+const SVOJ = /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+const vhodIgry = SVOJ && (qs.has('igra') || qs.has('dev')) && !/^#s=/.test(location.hash) && !qs.has('lite');
 const startGotov = vhodIgry ? zagruzka(true) : () => {};
 // Даём браузеру вывести первый кадр до синхронной инициализации WebGL.
 if (vhodIgry && !document.hidden) await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
@@ -220,10 +222,10 @@ const save = () => { try { localStorage.setItem('glaz.v2', JSON.stringify(vrem ?
 // личная ссылка (#s=ключ): событие для одного зрителя, код - sobytie.js, без ключа ничего не грузится
 const EV_LINK = /^#s=/.test(location.hash);
 if (EV_LINK) { S.kind = 'eye'; S.mode = 'one'; }
-// игра «к вулкану» (igra.js): пока триггера нет - вход по адресу ?igra
+// игра «к вулкану» (igra.js): у зрителя начинается из события, ?igra - вход для разработки (SVOJ)
 // ?dev - то же с панелью разработчика (razrab.js): переходы по этапам, ускорение, подбор времени
-const RAZR = /[?&]dev(?=&|=|$)/.test(location.search);
-const IGRA = !EV_LINK && (RAZR || /[?&]igra(?=&|=|$)/.test(location.search));
+const RAZR = SVOJ && /[?&]dev(?=&|=|$)/.test(location.search);
+const IGRA = SVOJ && !EV_LINK && (RAZR || /[?&]igra(?=&|=|$)/.test(location.search));
 if (IGRA) { S.kind = 'eye'; S.mode = 'one'; }
 
 // ---------------------------------------------------------------------
