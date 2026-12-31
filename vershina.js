@@ -895,8 +895,8 @@ export function sozdat(G, iz) {
     titry() { tma = 0; zl.vid = 0; },
   };
   // титры - обычным текстом поверх темноты
-  const TITRY = [['Блик вернулся в зрачок.', 1.2], ['Последняя нота прозвучала.', 4.6], ['ASCII-глаз', 8.2], ['Оркестр - VSCO 2, Versilian Studios', 11.4], ['Хор - Sonatina, Mattias Westlund', 14.6], ['Спасибо за свет.', 17.8]];
-  const titry = () => { for (const [i, [s, t]] of TITRY.entries()) if (D.faza === 'titry' && D.T > t && !hint['t' + i]) { hint['t' + i] = true; iz.podpis(s, 2.9, .46); } };
+  const TITRY = [['Блик вернулся в зрачок.', 1.2], ['Последняя нота прозвучала.', 4.6], ['ASCII-глаз', 8], ['Автор - Welut', 10.6], ['Оркестр - VSCO 2, Versilian Studios', 13.2], ['Хор - Sonatina, Mattias Westlund', 15.8], ['Спасибо за свет.', 18.4]];
+  const titry = () => { for (const [i, [s, t]] of TITRY.entries()) if (D.faza === 'titry' && D.T > t && !hint['t' + i]) { hint['t' + i] = true; iz.podpis(s, i > 1 && i < 5 ? 2.4 : 2.9, .46); } };
 
   const draw = (gl, I) => {
     const S = progret(gl); mera(); if (!S.proveren() || !gotovo()) { if ((S.oshibka || sbojKart) && !st.oshibka) { st.oshibka = S.oshibka || sbojKart; console.warn('вершина:', st.oshibka); } return; }
